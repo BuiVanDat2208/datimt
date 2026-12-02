@@ -1,0 +1,137 @@
+import { StyleSheet } from 'react-native';
+
+export const COLORS = {
+  bg: '#F1F5F9',
+  surface: '#FFFFFF',
+  surfaceAlt: '#F8FAFC',
+  border: '#E2E8F0',
+  text: '#0F172A',
+  muted: '#475569',
+  primary: '#1E3A8A',
+  primaryLight: '#EFF6FF',
+  excel: '#15803D',
+  excelLight: '#DCFCE7',
+  amber: '#B45309',
+  amberLight: '#FEF3C7',
+  danger: '#DC2626',
+  dangerLight: '#FEE2E2',
+};
+
+export const commonStyles = StyleSheet.create({
+  card: {
+    backgroundColor: COLORS.surface,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    padding: 14,
+    marginBottom: 12,
+  },
+  cardTitle: {
+    fontSize: 16,
+    fontWeight: '700',
+    color: COLORS.text,
+    marginBottom: 6,
+  },
+  muted: {
+    fontSize: 13,
+    color: COLORS.muted,
+    lineHeight: 19,
+  },
+  label: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: COLORS.muted,
+    marginBottom: 4,
+    marginTop: 8,
+  },
+  input: {
+    backgroundColor: COLORS.surfaceAlt,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    fontSize: 15,
+    color: COLORS.text,
+  },
+  btn: {
+    minHeight: 46,
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+  },
+  btnPrimary: {
+    backgroundColor: COLORS.primary,
+  },
+  btnExcel: {
+    backgroundColor: COLORS.excel,
+  },
+  btnSecondary: {
+    backgroundColor: COLORS.surfaceAlt,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+  },
+  btnAmber: {
+    backgroundColor: COLORS.amberLight,
+  },
+  btnDanger: {
+    backgroundColor: COLORS.dangerLight,
+  },
+  btnTextLight: {
+    color: '#FFFFFF',
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  btnTextDark: {
+    color: COLORS.text,
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  row: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  rowBetween: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  bannerInfo: {
+    backgroundColor: COLORS.primaryLight,
+    borderWidth: 1,
+    borderColor: '#BFDBFE',
+    borderRadius: 12,
+    padding: 12,
+    marginBottom: 12,
+  },
+  bannerWarn: {
+    backgroundColor: COLORS.amberLight,
+    borderWidth: 1,
+    borderColor: '#FDE68A',
+    borderRadius: 12,
+    padding: 12,
+    marginBottom: 12,
+  },
+  bannerSuccess: {
+    backgroundColor: COLORS.excelLight,
+    borderWidth: 1,
+    borderColor: '#BBF7D0',
+    borderRadius: 12,
+    padding: 12,
+    marginBottom: 12,
+  },
+  bannerError: {
+    backgroundColor: COLORS.dangerLight,
+    borderWidth: 1,
+    borderColor: '#FECACA',
+    borderRadius: 12,
+    padding: 12,
+    marginBottom: 12,
+  },
+});

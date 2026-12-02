@@ -1,0 +1,46 @@
+{
+  "expo": {
+    "name": "DatIMT",
+    "slug": "datimt",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "light",
+    "splash": {
+      "image": "./assets/splash-icon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#1e3a8a"
+    },
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.datimt.app",
+      "infoPlist": {
+        "NSCameraUsageDescription": "DatIMT cần quyền Camera để chụp và scan tài liệu, chữ viết tay sang file Excel.",
+        "NSPhotoLibraryUsageDescription": "DatIMT cần truy cập Thư viện ảnh để chọn ảnh tài liệu cần chuyển sang Excel."
+      }
+    },
+    "android": {
+      "package": "com.datimt.app",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#1e3a8a"
+      },
+      "permissions": [
+        "android.permission.CAMERA",
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.WRITE_EXTERNAL_STORAGE",
+        "android.permission.READ_MEDIA_IMAGES"
+      ]
+    },
+    "plugins": [
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Cho phép chọn ảnh tài liệu cần chuyển sang Excel.",
+          "cameraPermission": "Cho phép chụp ảnh tài liệu để chuyển sang Excel."
+        }
+      ],
+      "expo-document-picker"
+    ]
+  }
+}
