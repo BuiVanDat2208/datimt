@@ -1,0 +1,673 @@
+import React, { useEffect, useState, useRef } from "react";
+import QRCode from "qrcode";
+import {
+  ArrowLeft,
+  Camera,
+  ChevronRight,
+  Download,
+  History,
+  Link,
+  LockKeyhole,
+  LockKeyholeOpen,
+  Pencil,
+  Plus,
+  RefreshCw,
+  Save,
+  Share2,
+  Users,
+  ScanLine,
+  Check,
+  FileDown,
+} from "lucide-react";
+import {
+  api,
+  Busy,
+  col,
+  date,
+  describe,
+  Doc,
+  ext,
+  FileIcon,
+  message,
+  Modal,
+  Person,
+  Sheet,
+  useJob,
+  Warn,
+} from "./shared";
+import Scan from "./Scan";
+import { Positions, pos } from "./Pdf";
+
+function Workbook({
+  s,
+  fields,
+  edit,
+  disabled,
+}: {
+  s: Sheet;
+  fields: Record<string, string>;
+  edit: (k: string) => void;
+  disabled: boolean;
+}) {
+  const skip = new Set(s.skip),
+    editable = new Set(s.fields);
+  return (
+    <div className="gridwrap">
+      <table>
+        <thead>
+          <tr>
+            <th />
+            {Array.from({ length: s.cols }, (_, i) => (
+              <th key={i}>{col(i)}</th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {Array.from({ length: s.rows }, (_, j) => (
+            <tr key={j}>
+              <th>{j + 1}</th>
+              {Array.from({ length: s.cols }, (_, i) => {
+                const k = col(i) + (j + 1);
+                if (skip.has(k)) return null;
+                const [r, c] = s.spans[k] || [1, 1];
+                const value = fields[k] || "";
+                return (
+                  <td
+                    key={k}
+                    rowSpan={r}
+                    colSpan={c}
+                    className={
+                      editable.has(k)
+                        ? "editable"
+                        : j === 0
+                          ? "titlecell"
+                          : "fixed"
+                    }
+                  >
+                    {editable.has(k) ? (
+                      <button
+                        title={k + " · " + describe(s, k)}
+                        aria-label={"Ô " + k}
+                        disabled={disabled}
+                        onClick={() => edit(k)}
+                        className={value ? "filled" : ""}
+                      >
+                        {value || s.hints[k] || <span>{k}</span>}
+                      </button>
+                    ) : (
+                      s.fixed[k]
+                    )}
+                  </td>
+                );
+              })}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+function Share({
+  path,
+  close,
+  refresh,
+}: {
+  path: string;
+  close: () => void;
+  refresh: () => Promise<void>;
+}) {
+  const [people, set] = useState<Person[]>([]),
+    [qr, code] = useState(""),
+    [copied, show] = useState(false);
+  const { busy, err, run } = useJob();
+  async function load() {
+    set(await api(path + "/members"));
+  }
+  useEffect(() => {
+    run(load);
+    QRCode.toDataURL(location.href, { width: 160, margin: 1 }).then(code);
+  }, []);
+  return (
+    <Modal title="Cùng làm biên bản" close={close}>
+      <div className="row qr">
+        {qr && <img src={qr} alt="Mã QR mở biên bản" />}
+        <div className="stack">
+          <p>Người mở liên kết cần đăng nhập và có quyền truy cập.</p>
+          <button
+            onClick={() =>
+              run(async () => {
+                await navigator.clipboard.writeText(location.href);
+                show(true);
+              })
+            }
+          >
+            <Link />
+            {copied ? "Đã sao chép" : "Sao chép liên kết"}
+          </button>
+        </div>
+      </div>
+      <b>Quyền của thành viên</b>
+      <small>
+        Quản trị viên và người tạo luôn có quyền quản lý. Người chỉ xem có thể
+        tải bản sao.
+      </small>
+      <Warn text={err} />
+      {!people.length && !busy && (
+        <p>
+          Chưa có thành viên khác. Quản trị viên có thể tạo tài khoản trong mục
+          Thành viên.
+        </p>
+      )}
+      {people.map((p) => (
+        <div className="apart" key={p.id}>
+          <div>
+            <b>{p.name}</b>
+            <small>{p.account}</small>
+          </div>
+          <select
+            aria-label={"Quyền của " + p.name}
+            disabled={busy}
+            value={p.permission || "none"}
+            onChange={(e) => {
+              const permission = e.target.value;
+              run(async () => {
+                await api(path + "/members", { person: p.id, permission });
+                await load();
+                await refresh();
+              });
+            }}
+          >
+            <option value="none">Không chia sẻ</option>
+            <option value="view">Chỉ xem</option>
+            <option value="edit">Cùng sửa</option>
+          </select>
+        </div>
+      ))}
+    </Modal>
+  );
+}
+function Export({
+  doc,
+  path,
+  close,
+}: {
+  doc: Doc;
+  path: string;
+  close: () => void;
+}) {
+  const { busy, err, run } = useJob();
+  const [file, ready] = useState<File>();
+  const filename =
+    doc.title.replace(/[\\/:*?"<>|]/g, "_") + "." + ext(doc.filename);
+  useEffect(() => {
+    run(async () => {
+      const blob = await api(path + "/download", undefined, undefined, true);
+      ready(new File([blob], filename, { type: blob.type }));
+    });
+  }, []);
+  function download() {
+    if (!file) return;
+    const url = URL.createObjectURL(file),
+      a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 30000);
+  }
+  const canShare = file && navigator.canShare?.({ files: [file] });
+  return (
+    <Modal title="Xuất biên bản" close={close}>
+      <div className="row">
+        <FileIcon name={filename} />
+        <b>{filename}</b>
+      </div>
+      <Warn text={err} />
+      {busy && <Busy text="Đang tạo tệp…" />}
+      <button className="primary" onClick={download} disabled={!file}>
+        <Download />
+        Tải bản đã điền
+      </button>
+      {canShare ? (
+        <button
+          onClick={() =>
+            run(async () => {
+              try {
+                await navigator.share({ files: [file], title: filename });
+              } catch (e: any) {
+                if (e.name !== "AbortError") throw e;
+              }
+            })
+          }
+        >
+          <Share2 />
+          Chia sẻ qua ứng dụng
+        </button>
+      ) : (
+        <p>
+          Trên thiết bị này, hãy tải tệp rồi mở bằng ứng dụng phù hợp hoặc đính
+          kèm vào Zalo, Gmail.
+        </p>
+      )}
+      <small>
+        Tệp đã gửi là bản sao tại thời điểm xuất. Dùng “Cùng làm” để chia sẻ bản
+        đang cập nhật.
+      </small>
+      <a
+        className="link"
+        href={"/api/" + path + "/download?original=true"}
+        download
+      >
+        Tải mẫu gốc
+      </a>
+    </Modal>
+  );
+}
+function Timeline({ path, close }: { path: string; close: () => void }) {
+  const [list, set] = useState<any[]>([]);
+  const { busy, err, run } = useJob();
+  useEffect(() => {
+    run(async () => set(await api(path + "/history")));
+  }, []);
+  return (
+    <Modal title="Lịch sử thay đổi" close={close}>
+      <Warn text={err} />
+      {busy && <Busy />}
+      {list.map((item) => (
+        <div className="event" key={item.rev}>
+          <b>
+            {item.name} · {item.action}
+          </b>
+          <small>
+            Bản {item.rev} · {date(item.created)}
+          </small>
+          {item.changes.cells && (
+            <details>
+              <summary>
+                Trang {item.changes.sheet + 1} ·{" "}
+                {Object.keys(item.changes.cells).length} ô
+              </summary>
+              {Object.entries(item.changes.cells).map(([k, v]: any) => (
+                <p key={k}>
+                  <b>{k}</b> {v[0] || "Trống"} → {v[1] || "Trống"}
+                </p>
+              ))}
+            </details>
+          )}
+        </div>
+      ))}
+    </Modal>
+  );
+}
+type Cell = { key: string; value: string; initial: string };
+export default function Editor({
+  id,
+  home,
+  ai,
+}: {
+  id: string;
+  home: () => void;
+  ai: boolean;
+}) {
+  const path = "docs/" + id;
+  const [doc, set] = useState<Doc>(),
+    [index, tab] = useState(0),
+    [modal, show] = useState(""),
+    [cell, edit] = useState<Cell>(),
+    [offline, warn] = useState(""),
+    [info, notify] = useState("");
+  const { err, busy, run, setErr } = useJob();
+  const last = useRef(0),
+    seq = useRef(0);
+  async function load(poll = false) {
+    const ticket = ++seq.current;
+    try {
+      const next = await api(
+        path + (poll && last.current ? "?since=" + last.current : ""),
+      );
+      if (ticket !== seq.current) return;
+      if (!next.same && next.rev >= last.current) {
+        set(next);
+        last.current = next.rev;
+      }
+      warn("");
+    } catch (e: any) {
+      if (ticket !== seq.current) return;
+      if (e.status === 404 || e.status === 403) {
+        set(undefined);
+        show("");
+        edit(undefined);
+      }
+      warn(message(e));
+    }
+  }
+  useEffect(() => {
+    load();
+    let t = setInterval(() => {
+      if (!document.hidden) load(true);
+    }, 5000);
+    return () => {
+      clearInterval(t);
+      seq.current++;
+    };
+  }, []);
+  useEffect(() => {
+    if (info) {
+      const t = setTimeout(() => notify(""), 3500);
+      return () => clearTimeout(t);
+    }
+  }, [info]);
+  if (!doc)
+    return (
+      <div className="empty">
+        <button onClick={home}>
+          <ArrowLeft />
+          Biên bản
+        </button>
+        {offline ? (
+          <>
+            <Warn text={offline} />
+            <button onClick={() => load()}>Thử lại</button>
+          </>
+        ) : (
+          <Busy />
+        )}
+      </div>
+    );
+  const s = doc.layout[index],
+    fields = doc.entries[index] || {};
+  const canOwner = doc.permission === "owner",
+    canWrite = doc.permission !== "view" && !doc.closed;
+  const pdf = s.path === "pdf",
+    xlsx = ext(doc.filename) === "xlsx";
+  function open(k: string) {
+    setErr("");
+    edit({ key: k, initial: fields[k] || "", value: fields[k] || "" });
+  }
+  function close() {
+    show("");
+    setErr("");
+    edit(undefined);
+  }
+  async function save(
+    values: Record<string, string>,
+    initial?: Record<string, string>,
+  ) {
+    try {
+      await api(
+        path,
+        {
+          sheet: index,
+          values,
+          before:
+            initial ||
+            Object.fromEntries(Object.keys(values).map((k) => [k, ""])),
+          source: initial ? "manual" : "ai",
+        },
+        "PATCH",
+      );
+      notify("Đã lưu vào biên bản");
+      await load();
+    } catch (e: any) {
+      if (e.status === 409) {
+        await load();
+        if (e.conflicts)
+          throw Error(
+            "Ô " +
+              e.conflicts.join(", ") +
+              " vừa được người khác sửa. " +
+              (initial
+                ? "Chọn giá trị bên dưới."
+                : "Bỏ chọn các ô này hoặc đọc lại trước khi lưu."),
+          );
+      }
+      throw e;
+    }
+  }
+  const changed = cell && (fields[cell.key] || "") !== cell.initial;
+  return (
+    <div className="stack editor">
+      <div className="apart wrap">
+        <button className="plain back" onClick={home}>
+          <ArrowLeft />
+          Biên bản
+        </button>
+        <div className="row sync">
+          <i className={offline ? "off" : ""} />
+          {offline ? "Mất kết nối" : "Bản " + doc.rev + " · " + doc.editor_name}
+          <button title="Tải lại" className="icon" onClick={() => load()}>
+            <RefreshCw size={16} />
+          </button>
+        </div>
+      </div>
+      <div className="apart wrap">
+        <div className="row">
+          <FileIcon name={doc.filename} />
+          <div>
+            <h1>{doc.title}</h1>
+            <small>
+              {doc.closed
+                ? "Đã chốt"
+                : doc.permission === "view"
+                  ? "Chỉ xem"
+                  : "Đang làm"}{" "}
+              · {date(doc.modified)}
+            </small>
+          </div>
+        </div>
+        <div className="row wrap actions">
+          {canOwner && (
+            <button onClick={() => show("share")}>
+              <Users />
+              Cùng làm
+            </button>
+          )}
+          <button onClick={() => show("export")}>
+            <FileDown />
+            Xuất tệp
+          </button>
+          {canWrite && (
+            <button
+              disabled={!ai || !s.fields.length}
+              className="primary"
+              onClick={() => show("scan")}
+            >
+              <Camera />
+              Chụp / đọc AI
+            </button>
+          )}
+        </div>
+      </div>
+      <Warn text={offline || (!modal && !cell ? err : "")} />
+      {!ai && <Warn text="Chưa có khóa Gemini. Bạn vẫn có thể nhập tay." />}
+      <section className="panel sheet">
+        <div className="apart wrap pad">
+          <div className="row">
+            <select
+              aria-label="Trang"
+              value={index}
+              onChange={(e) => tab(+e.target.value)}
+            >
+              {doc.layout.map((l, i) => (
+                <option key={i} value={i}>
+                  {l.name}
+                </option>
+              ))}
+            </select>
+            <small>{Object.keys(fields).length} ô đã điền</small>
+          </div>
+          <div className="row wrap">
+            {pdf && canWrite && canOwner && (
+              <button onClick={() => show("pos")}>
+                <ScanLine />
+                Đặt ô PDF
+              </button>
+            )}
+            <button onClick={() => show("history")}>
+              <History />
+              Lịch sử
+            </button>
+            {canOwner && (
+              <button onClick={() => show("lock")}>
+                {doc.closed ? (
+                  <>
+                    <LockKeyholeOpen />
+                    Mở lại
+                  </>
+                ) : (
+                  <>
+                    <LockKeyhole />
+                    Chốt
+                  </>
+                )}
+              </button>
+            )}
+          </div>
+        </div>
+        {canWrite && (
+          <div className="strip">
+            <Pencil size={14} />
+            {!s.fields.length
+              ? "Hãy để người tạo hoặc quản trị viên đặt ô trên PDF trước khi đọc."
+              : "Chạm vào ô cần nhập hoặc sửa. Mỗi lần lưu sẽ cập nhật cho cả nhóm."}
+          </div>
+        )}
+        {xlsx ? (
+          <Workbook s={s} fields={fields} edit={open} disabled={!canWrite} />
+        ) : (
+          <div className={pdf ? "split pad" : "pad"}>
+            {pdf && (
+              <div className="pdf">
+                <img src={"/api/" + path + "/page/" + index} alt="Trang PDF" />
+                {s.fields.map((k) => (
+                  <button
+                    key={k}
+                    title={s.hints[k]}
+                    style={pos(s.boxes[k])}
+                    disabled={!canWrite}
+                    onClick={() => open(k)}
+                  >
+                    {fields[k] || s.hints[k]}
+                  </button>
+                ))}
+              </div>
+            )}
+            <div className={"fieldlist " + (pdf ? "" : "word")}>
+              {s.fields.map((k) => (
+                <button key={k} disabled={!canWrite} onClick={() => open(k)}>
+                  <small>{s.hints[k] || k}</small>
+                  <b>{fields[k] || "Chưa điền"}</b>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+      </section>
+      {info && (
+        <div className="notice">
+          <Check size={17} />
+          {info}
+        </div>
+      )}
+      {modal === "share" && <Share path={path} close={close} refresh={load} />}
+      {modal === "export" && <Export path={path} doc={doc} close={close} />}
+      {modal === "history" && <Timeline path={path} close={close} />}
+      {modal === "pos" && (
+        <Positions
+          path={path}
+          index={index}
+          s={s}
+          rev={doc.rev}
+          refresh={load}
+          close={close}
+        />
+      )}
+      {modal === "scan" && (
+        <Scan path={path} s={s} index={index} close={close} save={save} />
+      )}
+      {modal === "lock" && (
+        <Modal
+          title={doc.closed ? "Mở lại biên bản?" : "Chốt biên bản?"}
+          close={close}
+        >
+          <p>
+            {doc.closed
+              ? "Các thành viên có quyền sửa sẽ tiếp tục nhập liệu được."
+              : "Mọi người vẫn có thể xem và xuất tệp. Cần mở lại để thay đổi nội dung."}
+          </p>
+          <Warn text={err} />
+          <button
+            className="primary"
+            disabled={busy}
+            onClick={() =>
+              run(async () => {
+                await api(path + "/status", {
+                  rev: doc.rev,
+                  closed: !doc.closed,
+                });
+                await load();
+                close();
+              })
+            }
+          >
+            Xác nhận
+          </button>
+        </Modal>
+      )}
+      {cell && (
+        <Modal title={cell.key + " · " + describe(s, cell.key)} close={close}>
+          <form
+            className="stack"
+            onSubmit={(e) => {
+              e.preventDefault();
+              run(async () => {
+                await save(
+                  { [cell.key]: cell.value },
+                  { [cell.key]: cell.initial },
+                );
+                close();
+              });
+            }}
+          >
+            <label>
+              Nội dung ô
+              <textarea
+                autoFocus
+                rows={4}
+                value={cell.value}
+                maxLength={2000}
+                onChange={(e) => edit({ ...cell, value: e.target.value })}
+              />
+            </label>
+            <Warn text={err} />
+            {changed && (
+              <>
+                <p className="tip">
+                  Giá trị mới của nhóm là “{fields[cell.key] || "Trống"}”.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    edit({ ...cell, initial: fields[cell.key] || "" });
+                    setErr("");
+                  }}
+                >
+                  Cho phép thay bằng nội dung của tôi
+                </button>
+                <button type="button" onClick={close}>
+                  Giữ giá trị của nhóm
+                </button>
+              </>
+            )}
+            <button
+              disabled={busy || !canWrite || !!changed}
+              className="primary"
+            >
+              <Save />
+              Lưu ô
+            </button>
+          </form>
+        </Modal>
+      )}
+    </div>
+  );
+}

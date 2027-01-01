@@ -1,0 +1,236 @@
+import io
+import os
+import secrets
+from concurrent.futures import ThreadPoolExecutor
+
+import openpyxl
+import pytest
+from app import auth, forms, pdf_forms, vision
+from app.main import app
+from docx import Document
+from fastapi.testclient import TestClient
+
+HEAD = {"X-DatIMT": "1"}
+
+
+def ok(response):
+    assert response.status_code == 200, response.text[:150]
+    return response.json()
+
+
+@pytest.fixture(scope="module")
+def clients(tmp_path_factory):
+    assert not os.getenv("DATABASE_URL") or os.getenv("TEST_EMPTY_DATABASE") == "yes", (
+        "Use only an empty disposable database."
+    )
+    os.environ["DATIMT_DATA"] = str(tmp_path_factory.mktemp("data"))
+    os.environ["LOCAL_HTTP"] = "1"
+    tok = secrets.token_urlsafe(32)
+    os.environ["SETUP_HASH"] = auth.digest(tok)
+    with TestClient(app, headers=HEAD) as a:
+        assert ok(a.get("/api/session"))["setup"]
+        signup = dict(
+            name="Trưởng nhóm",
+            account="boss",
+            password=secrets.token_hex(14),
+            token=tok,
+        )
+        assert (
+            a.post("/api/setup", json={**signup, "token": "x" * 32}).status_code == 403
+        )
+        ok(a.post("/api/setup", json=signup))
+        assert a.post("/api/setup", json=signup).status_code == 409
+        yield a, TestClient(app, headers=HEAD), TestClient(app, headers=HEAD)
+
+
+def add(a, b, account):
+    pwd = secrets.token_hex(10)
+    user = ok(
+        a.post("/api/people", json=dict(name=account, account=account, password=pwd))
+    )
+    ok(b.post("/api/login", json=dict(account=account, password=pwd)))
+    assert b.get("/api/docs").status_code == 403
+    ok(b.post("/api/password", json=dict(old=pwd, new=secrets.token_hex(13))))
+    return user["id"]
+
+
+def patch(c, path, values, before=None):
+    return c.patch(
+        path,
+        json=dict(sheet=0, values=values, before=before or {k: "" for k in values}),
+    )
+
+
+def create(c, fn, data):
+    return (
+        "/api/docs/"
+        + ok(
+            c.post(
+                "/api/docs", data={"title": "Biên bản 01"}, files={"file": (fn, data)}
+            )
+        )["id"]
+    )
+
+
+def test_security_and_concurrency(clients):
+    a, b, c = clients
+    assert c.get("/api/docs").status_code == 401
+    assert TestClient(app).post("/api/login", json={}).status_code == 403
+    pid = add(a, b, "member1")
+    vid = add(a, c, "viewer")
+    assert c.get("/api/people").status_code == 403
+    path = (
+        "/api/docs/"
+        + ok(
+            a.post(
+                "/api/docs",
+                data={"title": "Bảng vật tư", "template": "warehouse_receipt"},
+            )
+        )["id"]
+    )
+    for sub in ("", "/download", "/history", "/members"):
+        assert b.get(path + sub).status_code == 404
+    assert ok(b.get("/api/docs")) == []
+    for key, mode in ((pid, "edit"), (vid, "view")):
+        ok(a.post(path + "/members", json=dict(person=key, permission=mode)))
+    assert patch(c, path, {"B3": "1"}).status_code == 403
+    assert b.get(path + "/members").status_code == 403
+    assert b.post(path + "/status", json=dict(rev=3, closed=True)).status_code == 403
+    with ThreadPoolExecutor(10) as pool:
+        futures = [
+            pool.submit(patch, b if i % 2 else a, path, {"D" + str(i + 8): str(i + 1)})
+            for i in range(8)
+        ]
+        assert all(f.result().status_code == 200 for f in futures)
+        tasks = [
+            pool.submit(patch, who, path, {"B3": val})
+            for who, val in ((a, "A"), (b, "B"))
+        ]
+        assert sorted(t.result().status_code for t in tasks) == [200, 409]
+    doc = ok(c.get(path))
+    assert len(doc["entries"]["0"]) == 9
+    assert patch(a, path, {"B3": "new", "B4": "partial"}).status_code == 409
+    assert not ok(a.get(path))["entries"]["0"].get("B4")
+    for key in ("F8", "A1", "A9000", "C4"):
+        assert patch(b, path, {key: "100"}).status_code == 422
+    ok(patch(b, path, {"B8": "0012", "B9": "=1+2", "E8": "12,05"}))
+    wb = openpyxl.load_workbook(io.BytesIO(a.get(path + "/download").content))
+    ws = wb.active
+    assert ws["B8"].value == "0012" and ws["B9"].data_type == "s"
+    assert (
+        ws["E8"].value == 12.05
+        and ws["F8"].data_type == "f"
+        and ws["D16"].value == "=SUM(D8:D15)"
+    )
+    assert "A1:F1" in str(ws.merged_cells)
+    assert ok(b.get(path + "/history"))[0]["changes"]["cells"]["B8"] == ["", "0012"]
+    ok(a.post(path + "/status", json=dict(rev=ok(a.get(path))["rev"], closed=True)))
+    assert patch(b, path, {"B5": "abc"}).status_code == 403
+    ok(a.post(path + "/members", json=dict(person=pid, permission="none")))
+    assert b.get(path + "/download").status_code == 404
+    ok(a.patch("/api/people/" + vid, json=dict(enabled=False)))
+    assert c.get(path).status_code == 401
+
+
+@pytest.mark.parametrize("name", list(forms.TEMPLATES))
+def test_builtins(name):
+    f = forms.ROOT / "templates" / ("tpl_" + name + ".xlsx")
+    sheet = forms.inspect_form(f.read_bytes(), f.name)[0]
+    assert sheet["fields"] and sheet["name"]
+
+
+def test_word(clients):
+    d = Document()
+    p = d.add_paragraph()
+    p.add_run("Địa điểm: {{Địa")
+    p.add_run(" điểm}} · {{Ngày}}").bold = True
+    table = d.add_table(rows=2, cols=2)
+    table.cell(0, 0).text = "Tên"
+    table.cell(0, 1).text = "Thông số"
+    raw = io.BytesIO()
+    d.save(raw)
+    c = clients[0]
+    path = create(c, "bieu.docx", raw.getvalue())
+    fields = ok(c.get(path))["layout"][0]["fields"]
+    assert len(fields) == 4
+    ok(patch(c, path, dict(zip(fields, ["Hà Nội", "01/01/2027", "Đạt", "12,05"]))))
+    doc = Document(io.BytesIO(c.get(path + "/download").content))
+    assert doc.paragraphs[0].text == "Địa điểm: Hà Nội · 01/01/2027"
+    assert doc.tables[0].cell(1, 1).text == "12,05"
+
+
+def test_pdf(clients):
+    raw = io.BytesIO()
+    cv = pdf_forms.canvas.Canvas(raw, pagesize=(595, 842))
+    cv.drawString(10, 790, "Name")
+    cv.acroForm.textfield(name="Ten", x=150, y=790, width=240, height=24)
+    cv.showPage()
+    cv.drawString(10, 760, "Qty")
+    cv.save()
+    c = clients[0]
+    path = create(c, "form.pdf", raw.getvalue())
+    d = ok(c.get(path))
+    assert len(d["layout"]) == 2 and d["layout"][0]["fields"] == ["F1"]
+    assert c.get(path + "/page/0").content.startswith(b"\xff\xd8")
+    ok(patch(c, path, {"F1": "Nguyễn Vân"}))
+    ok(
+        c.post(
+            path + "/positions",
+            json=dict(
+                sheet=1,
+                rev=2,
+                boxes=[dict(label="Khối lượng", rect=[150, 80, 300, 32])],
+            ),
+        )
+    )
+    key = ok(c.get(path))["layout"][1]["fields"][0]
+    ok(c.patch(path, json=dict(sheet=1, values={key: "12,05 kg"}, before={key: ""})))
+    pdf = pdf_forms.PdfReader(io.BytesIO(c.get(path + "/download").content))
+    assert "Nguyễn Vân" in pdf.pages[0].extract_text()
+    assert "12,05 kg" in pdf.pages[1].extract_text()
+
+
+def test_scan_review(clients, monkeypatch):
+    c = clients[0]
+    path = (
+        "/api/docs/"
+        + ok(
+            c.post(
+                "/api/docs",
+                data={"title": "Nghiệm thu", "template": "acceptance_minutes"},
+            )
+        )["id"]
+    )
+    raw = io.BytesIO()
+    vision.Image.new("RGB", (400, 320), "white").save(raw, "JPEG")
+
+    def fake(prompt, files, schema):
+        assert len(files) == 2
+        return {
+            "cells": [
+                {"key": "B3", "value": "0009", "confidence": "low", "reason": "Mờ"},
+                {"key": "A1", "value": "X"},
+            ]
+        }
+
+    monkeypatch.setattr(vision, "request_ai", fake)
+    proposed = ok(
+        c.post(path + "/scan", files={"file": ("sample.jpg", raw.getvalue())})
+    )
+    assert [r["key"] for r in proposed["cells"]] == ["B3"]
+    assert ok(c.get(path))["entries"] == {}
+    ok(patch(c, path, {"B3": "0008"}))
+    assert not ok(
+        c.post(path + "/scan", files={"file": ("sample.jpg", raw.getvalue())})
+    )["cells"]
+
+
+def test_invalid_files(clients):
+    c = clients[0]
+    for name in ["test.pdf", "test.xlsx", "test.docx", "test.xlsm"]:
+        assert (
+            c.post(
+                "/api/docs", data={"title": "Tệp thử"}, files={"file": (name, b"bad")}
+            ).status_code
+            == 422
+        )
