@@ -8,3 +8,10 @@ __pycache__/
 .pytest_cache/
 *.pyc
 .ruff_cache/
+
+Mobile/
+*.jks
+*.keystore
+*.p12
+*.pem
+*.key
