@@ -1,0 +1,44 @@
+name: Build DatIMT for iPhone
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/datimt-ios-3.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    if: github.repository == 'BuiVanDat2208/datimt' && github.ref == 'refs/heads/main'
+    runs-on: macos-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: v3.0.0
+          persist-credentials: false
+      - name: Compile unsigned iOS device app
+        run: |
+          xcodebuild -project Mobile/iOS/DatIMT.xcodeproj -target DatIMT -configuration Release -sdk iphoneos CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO ARCHS=arm64 CONFIGURATION_BUILD_DIR="$PWD/Payload" build
+          plutil -lint Payload/DatIMT.app/Info.plist
+          lipo -verify_arch arm64 Payload/DatIMT.app/DatIMT
+          ditto -c -k --keepParent Payload DatIMT_3.0_iOS_UNSIGNED.ipa
+          unzip -tq DatIMT_3.0_iOS_UNSIGNED.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ios-unsigned
+          path: DatIMT_3.0_iOS_UNSIGNED.ipa
+          if-no-files-found: error
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: ios-unsigned
+      - name: Publish unsigned device build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release upload v3.0.0 DatIMT_3.0_iOS_UNSIGNED.ipa --repo BuiVanDat2208/datimt
