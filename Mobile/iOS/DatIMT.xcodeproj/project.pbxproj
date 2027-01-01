@@ -1,0 +1,49 @@
+// !$*UTF8*$!
+{
+ archiveVersion = 1;
+ classes = {};
+ objectVersion = 56;
+ objects = {
+/* Begin PBXProject section */
+ FEED00000000000000000001 = {isa = PBXProject; attributes = {LastSwiftUpdateCheck = 1600; LastUpgradeCheck = 1600;}; buildConfigurationList = FEED00000000000000000002; compatibilityVersion = "Xcode 14.0"; developmentRegion = vi; hasScannedForEncodings = 0; knownRegions = (vi,Base,en,); mainGroup = FEED00000000000000000003; productRefGroup = FEED00000000000000000004; projectDirPath = ""; projectRoot = ""; targets = (FEED00000000000000000005 /* DatIMT */,); };
+/* End PBXProject section */
+/* Begin XCConfigurationList section */
+ FEED00000000000000000002 = {isa = XCConfigurationList; buildConfigurations = (FEED00000000000000000017,FEED00000000000000000018,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+ FEED00000000000000000010 = {isa = XCConfigurationList; buildConfigurations = (FEED00000000000000000019,FEED00000000000000000020,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+/* End XCConfigurationList section */
+/* Begin PBXGroup section */
+ FEED00000000000000000003 = {isa = PBXGroup; children = (FEED00000000000000000006,FEED00000000000000000007,FEED00000000000000000008,FEED00000000000000000004,); sourceTree = "<group>"; };
+ FEED00000000000000000004 = {isa = PBXGroup; children = (FEED00000000000000000009,); name = Products; sourceTree = "<group>"; };
+/* End PBXGroup section */
+/* Begin PBXNativeTarget section */
+ FEED00000000000000000005 = {isa = PBXNativeTarget; buildConfigurationList = FEED00000000000000000010; buildPhases = (FEED00000000000000000011,FEED00000000000000000012,FEED00000000000000000013,); buildRules = (); dependencies = (); name = DatIMT; productName = DatIMT; productReference = FEED00000000000000000009; productType = "com.apple.product-type.application"; };
+/* End PBXNativeTarget section */
+/* Begin PBXFileReference section */
+ FEED00000000000000000006 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DatIMT.swift; sourceTree = "<group>"; };
+ FEED00000000000000000007 = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+ FEED00000000000000000008 = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+ FEED00000000000000000009 = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = DatIMT.app; sourceTree = BUILT_PRODUCTS_DIR; };
+/* End PBXFileReference section */
+/* Begin PBXSourcesBuildPhase section */
+ FEED00000000000000000011 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (FEED00000000000000000014,); runOnlyForDeploymentPostprocessing = 0; };
+/* End PBXSourcesBuildPhase section */
+/* Begin PBXFrameworksBuildPhase section */
+ FEED00000000000000000012 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+/* End PBXFrameworksBuildPhase section */
+/* Begin PBXResourcesBuildPhase section */
+ FEED00000000000000000013 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (FEED00000000000000000015,); runOnlyForDeploymentPostprocessing = 0; };
+/* End PBXResourcesBuildPhase section */
+/* Begin PBXBuildFile section */
+ FEED00000000000000000014 = {isa = PBXBuildFile; fileRef = FEED00000000000000000006; };
+ FEED00000000000000000015 = {isa = PBXBuildFile; fileRef = FEED00000000000000000007; };
+/* End PBXBuildFile section */
+/* Begin XCBuildConfiguration section */
+ FEED00000000000000000017 = {isa = XCBuildConfiguration; buildSettings = {SDKROOT = iphoneos; SWIFT_OPTIMIZATION_LEVEL = "-Onone"; IPHONEOS_DEPLOYMENT_TARGET = 16.0; CLANG_ENABLE_MODULES = YES; }; name = Debug; };
+ FEED00000000000000000018 = {isa = XCBuildConfiguration; buildSettings = {SDKROOT = iphoneos; IPHONEOS_DEPLOYMENT_TARGET = 16.0; CLANG_ENABLE_MODULES = YES; }; name = Release; };
+ FEED00000000000000000019 = {isa = XCBuildConfiguration; buildSettings = { ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon; CODE_SIGN_STYLE = Automatic; INFOPLIST_FILE = Info.plist; PRODUCT_BUNDLE_IDENTIFIER = vn.datimt.records; PRODUCT_NAME = DatIMT; SWIFT_VERSION = 5.0; TARGETED_DEVICE_FAMILY = "1,2"; }; name = Debug; };
+ FEED00000000000000000020 = {isa = XCBuildConfiguration; buildSettings = { ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon; CODE_SIGN_STYLE = Automatic; INFOPLIST_FILE = Info.plist; PRODUCT_BUNDLE_IDENTIFIER = vn.datimt.records; PRODUCT_NAME = DatIMT; SWIFT_VERSION = 5.0; TARGETED_DEVICE_FAMILY = "1,2"; }; name = Release; };
+/* End XCBuildConfiguration section */
+
+ };
+ rootObject = FEED00000000000000000001;
+}

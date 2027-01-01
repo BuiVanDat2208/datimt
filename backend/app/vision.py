@@ -2,6 +2,7 @@ import base64
 import io
 import json
 import os
+import re
 import threading
 
 import httpx
@@ -159,7 +160,70 @@ def request_ai(prompt, files, schema):
         ) from e
 
 
-def suggest(sheet, current, raw, name, angle, instruction):
+def suggest(sheet, current, raw, name, angle, instruction, verify=False):
+    vrv = (
+        "VRV/VRF" in sheet["fixed"].get("A1", "")
+        and sheet["fixed"].get("L6") == "Dòng điện (A)"
+    )
+    if vrv:
+        instruction += " Bảng bảo trì: H và M đến S ghi đúng OK hoặc NG theo dấu tích, F ghi kiểu máy. Không dùng chữ ngày giờ đóng trên ảnh làm mã thiết bị. Đọc kỹ số thập phân từng hàng. Không đọc tên hay chữ ký trong vùng xác nhận."
+        current = {**current, **{k: "" for k in ["A14", "J14", "N14", "R14"]}}
+    first = read_once(sheet, current, raw, name, angle, instruction)
+    if verify:
+        try:
+            second = read_once(
+                sheet,
+                current,
+                raw,
+                name,
+                angle,
+                instruction
+                + " Kiểm tra độc lập từng nét, so sánh các chữ số cùng kiểu viết giữa các hàng. Đặc biệt kiểm tra các nét gạch và dấu thập phân.",
+                True,
+            )
+        except HTTPException:
+            for cell in first["cells"]:
+                cell.update(confidence="low", reason="Không hoàn tất lượt đối chiếu.")
+            first["note"] = "Lượt đọc thứ hai chưa hoàn tất. Hãy kiểm tra từng ô."
+        else:
+            others = {x["key"]: x for x in second["cells"]}
+            for item in first["cells"]:
+                alt = others.pop(item["key"], None)
+                if not alt or item["value"].replace(",", ".") != alt["value"].replace(
+                    ",", "."
+                ):
+                    item.update(
+                        confidence="low",
+                        reason="Lượt hai đọc được " + alt["value"]
+                        if alt
+                        else "Lượt hai không thấy giá trị này.",
+                    )
+                elif alt["confidence"] != "high":
+                    item.update(
+                        confidence="medium",
+                        reason=alt["reason"] or "Lượt hai chưa chắc chắn.",
+                    )
+            for item in others.values():
+                item.update(confidence="low", reason="Chỉ tìm thấy ở lượt thứ hai.")
+                first["cells"].append(item)
+            first["note"] = (
+                "Đã so sánh hai lượt đọc. Hãy đối chiếu các ô được đánh dấu."
+            )
+    if vrv:
+        for item in first["cells"]:
+            if (
+                re.fullmatch(r"[CDGJKL](8|9|10|11|12)", item["key"])
+                and item["confidence"] == "high"
+            ):
+                item.update(
+                    confidence="medium",
+                    reason="Đối chiếu mã và số đo với ảnh gốc trước khi chọn.",
+                )
+    first["cells"].sort(key=lambda x: x["confidence"] == "high")
+    return first
+
+
+def read_once(sheet, current, raw, name, angle, instruction, second=False):
     empty = [k for k in sheet["fields"] if k not in current]
     if not empty:
         fail("Chưa có vị trí trống. Với PDF, hãy xác định ô điền trước.")
@@ -188,7 +252,8 @@ Yêu cầu bổ sung về ánh xạ: """
         + "\nMẫu đích: "
         + context
     )
-    result = request_ai(prompt, source_parts(raw, name, angle), CELLS)
+    parts = source_parts(raw, name, angle)
+    result = request_ai(prompt, parts[:1] if second else parts, CELLS)
     allowed = set(empty)
     out = []
     refused = 0

@@ -34,7 +34,23 @@ CREATE TABLE IF NOT EXISTS history (
  rev INTEGER NOT NULL, changes TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS history_rev ON history(doc,rev);
-CREATE TABLE IF NOT EXISTS config (k TEXT PRIMARY KEY, v TEXT NOT NULL)
+CREATE TABLE IF NOT EXISTS config (k TEXT PRIMARY KEY, v TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS folders (
+ id TEXT PRIMARY KEY, name TEXT NOT NULL, owner TEXT NOT NULL REFERENCES people(id), created BIGINT NOT NULL,
+ UNIQUE(owner,name)
+);
+CREATE TABLE IF NOT EXISTS folder_members (
+ folder TEXT REFERENCES folders(id), uid TEXT REFERENCES people(id), permission TEXT NOT NULL CHECK(permission IN ('view','edit')), PRIMARY KEY(folder,uid)
+);
+CREATE TABLE IF NOT EXISTS document_folder (
+ doc TEXT PRIMARY KEY REFERENCES documents(id), folder TEXT NOT NULL REFERENCES folders(id)
+);
+CREATE TABLE IF NOT EXISTS scan_events (
+ id TEXT PRIMARY KEY, doc TEXT NOT NULL REFERENCES documents(id), actor TEXT NOT NULL REFERENCES people(id),
+ created BIGINT NOT NULL, kind TEXT NOT NULL, page_no INTEGER NOT NULL, outcome TEXT NOT NULL, proposed INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS scans_by_doc ON scan_events(doc,created);
+CREATE INDEX IF NOT EXISTS docs_in_folder ON document_folder(folder)
 """
 
 

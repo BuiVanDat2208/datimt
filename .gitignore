@@ -8,3 +8,20 @@ __pycache__/
 .pytest_cache/
 *.pyc
 .ruff_cache/
+
+# Local signing, mobile build products and IDE settings
+*.apk
+*.idsig
+*.aab
+*.jks
+*.keystore
+*.p12
+*.mobileprovision
+*.ipa
+*.xcarchive/
+*.xcuserstate
+xcuserdata/
+DerivedData/
+*.pem
+*.key
+.DS_Store

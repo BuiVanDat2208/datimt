@@ -47,6 +47,8 @@ async function reduce(file: File) {
   }
 }
 export default function Scan({ path, index, s, close, save }: Props) {
+  const [verify, toggle] = useState(!!s.fixed.A1?.includes("VRV/VRF")),
+    [fromCam, isCamera] = useState(false);
   const [file, set] = useState<File>(),
     [url, preview] = useState(""),
     [angle, rotate] = useState(0),
@@ -80,6 +82,8 @@ export default function Scan({ path, index, s, close, save }: Props) {
       const f = new FormData();
       f.set("file", await reduce(file));
       f.set("sheet", String(index));
+      f.set("camera", String(fromCam));
+      f.set("verify", String(verify));
       f.set("angle", String(angle));
       f.set("instruction", instruction);
       const result = await api(path + "/scan", f);
@@ -121,6 +125,7 @@ export default function Scan({ path, index, s, close, save }: Props) {
               accept="image/*"
               capture="environment"
               onChange={(e) => {
+                if (e.target.files?.[0]) isCamera(e.target === camera.current);
                 load(e.target.files?.[0]);
                 e.target.value = "";
               }}
@@ -131,6 +136,7 @@ export default function Scan({ path, index, s, close, save }: Props) {
               type="file"
               accept="image/*,.pdf,.xlsx,.docx"
               onChange={(e) => {
+                if (e.target.files?.[0]) isCamera(e.target === camera.current);
                 load(e.target.files?.[0]);
                 e.target.value = "";
               }}
@@ -183,9 +189,18 @@ export default function Scan({ path, index, s, close, save }: Props) {
               placeholder="Ví dụ: Điền kết quả lần 2, bắt đầu từ hàng 9."
             />
           </label>
+          <label className="row">
+            <input
+              type="checkbox"
+              checked={verify}
+              onChange={(e) => toggle(e.target.checked)}
+            />
+            Đọc hai lần để so sánh (2 lượt Gemini)
+          </label>
           <small>
-            Khi bấm đọc, app gửi tệp nguồn và thông tin các ô mẫu tới Gemini.
-            Ảnh nguồn không lưu trong cơ sở dữ liệu của nhóm.
+            Khi bấm đọc, app gửi tệp nguồn và thông tin các ô mẫu tới Gemini. Hệ
+            thống ghi tài khoản, thời điểm và kết quả lượt đọc. Ảnh nguồn không
+            lưu trong cơ sở dữ liệu.
           </small>
           <button disabled={busy || !file} className="primary" onClick={scan}>
             <ScanLine />

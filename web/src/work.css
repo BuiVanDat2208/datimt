@@ -1,0 +1,409 @@
+.topin,
+main {
+  max-width: 1520px;
+  padding-inline: clamp(16px, 4vw, 76px);
+}
+body {
+  background: #f4f7f8;
+}
+.top {
+  background: #102f39;
+  box-shadow: 0 1px 3px #001b2010;
+}
+.work {
+  display: grid;
+  grid-template-columns: 251px minmax(0, 1fr);
+  gap: 32px;
+  align-items: start;
+}
+.work aside {
+  background: white;
+  border-radius: 18px;
+  border: 1px solid var(--line);
+  padding: 20px 15px 24px;
+  position: sticky;
+  top: 12px;
+  max-height: 88vh;
+  overflow: auto;
+}
+.work aside .eyebrow {
+  font-size: 11px;
+}
+.work aside > .apart {
+  padding-left: 8px;
+}
+.directions {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 10px;
+}
+.directions button {
+  background: transparent;
+  text-align: left;
+  border: none;
+  justify-content: flex-start;
+  padding: 12px;
+  border-radius: 10px;
+  gap: 10px;
+  min-height: 45px;
+  color: #46636a;
+}
+.directions button svg {
+  color: #617f85;
+}
+.directions .here,
+.directions button:hover {
+  background: #e1f4ed;
+  color: #006350;
+}
+.directions .here svg {
+  color: #007865;
+}
+.directions em {
+  font-size: 12px;
+  font-style: normal;
+  margin-left: auto;
+}
+.folderhead {
+  padding: 21px 6px 0;
+  border-top: 1px solid var(--line);
+  margin-top: 18px;
+}
+.folderhead .plain {
+  gap: 3px;
+  font-size: 13px;
+  color: var(--green);
+  min-height: 32px;
+}
+.dirs small {
+  font-size: 11px;
+}
+.workspace h1 {
+  font-size: 30px;
+  margin-top: 6px;
+}
+.overview {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+.overview button {
+  border: 1px solid var(--line);
+  border-radius: 15px;
+  background: white;
+  text-align: left;
+  justify-content: start;
+  gap: 16px;
+  padding: 18px 22px;
+  color: #567077;
+}
+.overview svg {
+  height: 42px;
+  width: 42px;
+  background: #e4f1fa;
+  color: #276790;
+  border-radius: 12px;
+  padding: 10px;
+}
+.overview button:nth-child(2) svg {
+  color: #ab6518;
+  background: #fff0d4;
+}
+.overview button:last-child svg {
+  color: #0d785e;
+  background: #dff3e9;
+}
+.overview .picked {
+  border-color: #168972;
+  box-shadow: 0 0 0 1px #168972;
+}
+.overview strong {
+  display: block;
+  color: var(--ink);
+  font-size: 25px;
+  margin-top: 2px;
+}
+.workspace .search {
+  min-width: 0;
+  padding: 2px 14px;
+}
+.workspace .search svg {
+  width: 18px;
+}
+.record,
+.eventline {
+  display: flex;
+  align-items: center;
+  padding: 0 12px 0 18px;
+  border-bottom: 1px solid #e6eeec;
+  gap: 10px;
+}
+.record:last-child,
+.eventline:last-child {
+  border-bottom: 0;
+}
+.recline,
+.eventline {
+  width: 100%;
+  min-width: 0;
+  background: white;
+  text-align: left;
+  border-radius: 0;
+  padding-block: 19px;
+  font-weight: 400;
+}
+.recline {
+  border: none;
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1.2fr) minmax(0, 1fr) 82px 16px;
+  gap: 16px;
+  padding-inline: 0;
+  flex: 1;
+}
+.record:hover,
+.recline:hover,
+.eventline:hover {
+  background: #f5fcf9;
+}
+.recline .desc b {
+  font-size: 16px;
+}
+.recline small,
+.eventline small {
+  margin-top: 4px;
+}
+.by {
+  font-size: 13px;
+}
+.copy {
+  color: #147563;
+}
+.eventline {
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  gap: 14px;
+}
+.eventline b small {
+  display: inline;
+}
+.eventline span {
+  display: block;
+  margin-top: 5px;
+}
+.eventline > div:last-child {
+  font-size: 13px;
+  text-align: right;
+  color: #087561;
+}
+.sheet select {
+  min-width: 100px;
+}
+@media (max-width: 1100px) {
+  .work {
+    grid-template-columns: 218px minmax(0, 1fr);
+    gap: 20px;
+  }
+  .overview button {
+    padding: 13px;
+    gap: 10px;
+  }
+  .recline {
+    grid-template-columns: 42px minmax(0, 1fr) auto;
+    gap: 5px 12px;
+  }
+  .recline > svg {
+    display: none;
+  }
+  .recline .by {
+    grid-area: 2/2/3/4;
+    display: flex;
+    gap: 5px 12px;
+    flex-wrap: wrap;
+    color: #526e73;
+  }
+  .by small {
+    margin: 0;
+  }
+}
+@media (max-width: 850px) {
+  .work {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 20px;
+  }
+  .work aside {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    position: static;
+    max-height: none;
+    background: none;
+    border: 0;
+    padding: 0;
+    gap: 9px;
+  }
+  .work aside > .apart:first-child {
+    display: none;
+  }
+  .folderhead {
+    margin: 0;
+    border: 0;
+    grid-area: 1/2;
+    padding: 0 !important;
+  }
+  .folderhead b {
+    display: none;
+  }
+  .directions {
+    margin: 0;
+    flex-direction: row;
+    overflow: auto;
+    scrollbar-width: thin;
+    min-width: 0;
+    gap: 7px;
+  }
+  .directions button {
+    flex: none;
+    background: white;
+    border: 1px solid var(--line);
+    min-height: 40px;
+    padding: 9px 11px;
+    font-size: 13px;
+  }
+  .dirs {
+    grid-column: 1/-1;
+  }
+  .dirs:empty {
+    display: none;
+  }
+  .dirs button {
+    border-radius: 12px;
+    max-width: 235px;
+  }
+  .work aside > small {
+    grid-column: 1/-1;
+  }
+  .overview button {
+    border-radius: 12px;
+  }
+  main {
+    padding-top: 20px;
+  }
+}
+@media (max-width: 600px) {
+  .work aside {
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+  }
+  .directions {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 5px;
+  }
+  .directions button {
+    justify-content: center;
+    gap: 5px;
+    padding: 8px 4px;
+    min-height: 38px;
+    font-size: 12px;
+  }
+  .directions:not(.dirs) button svg,
+  .directions:not(.dirs) em {
+    display: none;
+  }
+  .directions:not(.dirs):has(button:nth-child(2):last-child) {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .folderhead b {
+    display: block;
+  }
+  .folderhead .plain {
+    padding: 0;
+    min-height: 26px;
+  }
+  .dirs {
+    display: flex;
+    gap: 9px;
+  }
+  .dirs button {
+    padding: 8px 12px;
+    gap: 9px;
+  }
+  .dirs small {
+    display: block;
+  }
+  .overview {
+    gap: 7px;
+  }
+  .overview button {
+    padding: 10px;
+    gap: 0;
+    flex-direction: column;
+    align-items: start;
+    font-size: 12px;
+  }
+  .overview strong {
+    font-size: 23px;
+  }
+  .overview svg {
+    display: none;
+  }
+  .workspace {
+    gap: 15px;
+  }
+  .workspace h1 {
+    font-size: 23px;
+  }
+  .workspace .eyebrow {
+    font-size: 10px;
+  }
+  .record {
+    position: relative;
+    gap: 0;
+    padding: 0 12px;
+  }
+  .recline {
+    padding: 14px 0;
+    grid-template-columns: 34px minmax(0, 1fr) auto;
+    gap: 5px 9px;
+  }
+  .recline .file {
+    width: 34px;
+    height: 38px;
+  }
+  .recline .file svg {
+    width: 20px;
+  }
+  .recline .desc b {
+    font-size: 15px;
+  }
+  .recline small,
+  .recline .by {
+    font-size: 12px;
+  }
+  .recline .by {
+    padding-right: 30px;
+    gap: 1px 8px;
+  }
+  .copy {
+    position: absolute;
+    bottom: 10px;
+    right: 9px;
+  }
+  .eventline {
+    padding: 14px 10px;
+    gap: 10px;
+  }
+  .eventline .avatar {
+    display: none;
+  }
+  .recline .tag {
+    font-size: 11px;
+    padding: 4px 7px;
+  }
+  .rec {
+    border-radius: 13px;
+  }
+}

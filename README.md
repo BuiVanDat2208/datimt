@@ -1,0 +1,150 @@
+# DatIMT 3.0 · Sổ biên bản dùng chung
+
+[**Mở ứng dụng**](https://datimt-scan-v2.onrender.com/) · [Web](web/) · [Máy chủ](backend/app/) · [Android](Mobile/Android/) · [iOS](Mobile/iOS/) · [Mẫu Excel](backend/templates/)
+
+DatIMT giúp đội kỹ thuật chụp ghi chép viết tay, đối chiếu số liệu do Gemini đọc và điền vào mẫu Excel, Word hoặc PDF. Mỗi công trình có thể có một thư mục riêng với nhiều biên bản. Nhóm dùng chung một cơ sở dữ liệu và cần kết nối Internet khi làm việc trên bản trực tuyến.
+
+> **Đang tìm mã nguồn trên GitHub?** Chọn nhánh [`datimt-scan-v2`](https://github.com/BuiVanDat2208/datimt/tree/datimt-scan-v2). Tên nhánh được giữ từ phiên bản trước để dịch vụ Render tiếp tục dùng đúng nguồn.
+
+## Dùng trên máy tính và điện thoại
+
+| Thiết bị | Cách mở |
+| --- | --- |
+| Máy tính | Mở [DatIMT](https://datimt-scan-v2.onrender.com/) và đăng nhập bằng tài khoản nhóm. |
+| Android | Mở bằng Chrome rồi thêm vào màn hình chính, hoặc dùng bản APK do người quản lý cung cấp. |
+| iPhone và iPad | Mở bằng Safari, chọn **Chia sẻ → Thêm vào MH chính → Thêm**. |
+
+Người dùng bản trực tuyến không cần cài máy chủ hay nhập khóa Gemini. Nếu bạn tự triển khai cho nhóm khác, xem [phần cài đặt](#chay-thu).
+
+## Quản lý nhóm và thư mục
+
+1. Quản trị viên vào **Thành viên → Thêm người**. Cấp tài khoản riêng cho từng nhân viên để nhật ký ghi đúng người gửi. Nhân viên đổi mật khẩu tạm khi đăng nhập lần đầu.
+2. Vào **Biên bản → Thư mục → Tạo mới**. Đặt tên theo công trình hoặc nhóm việc, chẳng hạn *Tòa A · Bảo trì tháng 1*.
+3. Mở thư mục, chọn **Phân công** và cấp quyền theo bảng bên dưới. Quyền áp dụng cho cả biên bản hiện có và biên bản tạo sau này.
+4. Xem **Nhật ký tải lên** để tra cứu 300 lượt đọc gần nhất theo người gửi, thời điểm, biên bản và kết quả. Mở **Lịch sử** trong từng biên bản để kiểm tra thay đổi đã lưu.
+
+| Quyền trong thư mục | Xem và xuất | Tạo và sửa | Phân công |
+| --- | :---: | :---: | :---: |
+| Không truy cập | — | — | — |
+| Chỉ xem | Có | — | — |
+| Tạo và sửa | Có | Có | — |
+| Quản trị viên trong thư mục mình tạo | Có | Có | Có |
+
+- Nhân viên chỉ thấy thư mục của mình và thư mục được phân công. **Quản trị viên xem được tất cả**, kể cả thư mục riêng của nhân viên.
+- Khi thu hồi quyền, nhân viên mất quyền truy cập các biên bản trong thư mục đó, kể cả bản do chính họ tạo. Tệp đã tải về vẫn là bản sao độc lập.
+- Với biên bản ngoài thư mục, dùng **Cùng làm** để cấp quyền theo từng biên bản. Người nhận liên kết hoặc mã QR vẫn phải đăng nhập đúng tài khoản được cấp quyền.
+
+## Từ ảnh chụp đến biên bản
+
+1. Mở đúng thư mục, chọn **Tạo biên bản**. Chọn mẫu có sẵn hoặc tải một mẫu trống lên, đặt tên rồi bấm **Tạo và mở biên bản**.
+2. Chọn trang cần điền. Với PDF phẳng, dùng **Đặt ô PDF** để đặt vùng nhập và kiểm tra tọa độ trước khi đọc.
+3. Chọn **Chụp / đọc AI → Chụp ảnh** hoặc **Chọn tệp**. Giữ đủ tiêu đề và cột, tránh bóng đổ. Bấm **Xoay ảnh** đến khi chữ nằm đúng chiều.
+4. Bấm **Đọc bằng Gemini**. Đối chiếu từng đề xuất với ảnh, đặc biệt là dấu phẩy thập phân, mã thiết bị và ô đánh dấu. Sửa giá trị nếu cần rồi chọn **Xác nhận điền**. Các ô bỏ chọn sẽ không được ghi.
+5. Kiểm tra lần cuối, **Chốt** để khóa nhập và **Xuất tệp**. Chọn chia sẻ qua ứng dụng nếu thiết bị hỗ trợ, hoặc tải về rồi mở bằng Excel, gửi qua Zalo hay Gmail.
+
+**Thử với mẫu bảo dưỡng.** Trên bản trực tuyến, chọn **Bảo dưỡng dàn lạnh VRV/VRF**. Chế độ đọc hai lần dùng hai lượt Gemini. Mã và số đo cần được người dùng kiểm tra, kể cả khi hai lần cho cùng kết quả. Một số nét viết tay có thể khiến AI nhầm 4 với 9. Hãy để trống ô chưa xác nhận.
+
+Mỗi biên bản đang mở kiểm tra cập nhật sau mỗi 5 giây. Nếu hai người sửa cùng một ô, hãy đọc giá trị hiện tại trước khi lưu lại. Để lập biên bản khác, chọn biểu tượng hai tờ giấy có dấu cộng. Thao tác này dùng lại tệp mẫu gốc, bỏ qua các giá trị đã nhập trong ứng dụng.
+
+### Chuẩn bị tệp
+
+| Loại | Cách chuẩn bị |
+| --- | --- |
+| Excel `.xlsx` | Dùng ô trống, ô gộp hoặc `{{Tên trường}}`. Định dạng mã có số 0 đầu là Text. Mỗi trang tối đa 600 hàng và 60 cột, toàn tệp tối đa 40.000 ô hiển thị. |
+| Word `.docx` | Dùng ô bảng trống, dòng chấm hoặc `{{Tên trường}}` trong thân tài liệu. |
+| PDF `.pdf` | Tối đa 20 trang. Với bản scan, kiểm tra vùng nhập trước khi xuất. |
+| Ảnh nguồn | JPG, PNG hoặc WebP. Ảnh đến máy chủ tối đa 18 megapixel. |
+
+Tệp mẫu tối đa **8 MB**, tệp nguồn tối đa **12 MB**. Kho mã có [bốn mẫu Excel trống](backend/templates/). Mẫu VRV/VRF được cài riêng trong cơ sở dữ liệu trực tuyến. Khi tự chạy, bạn có thể tải mẫu VRV/VRF của mình lên qua **Tạo biên bản**.
+
+### Dữ liệu và quyền riêng tư
+
+Máy chủ lưu tài khoản, mật khẩu đã băm, mẫu gốc, dữ liệu điền, quyền truy cập và lịch sử. Khi chọn đọc AI, ứng dụng gửi ảnh đã xử lý, PDF hoặc nội dung trích từ tệp Office cùng thông tin mẫu tới Gemini. Chỉ gửi tài liệu bạn có quyền xử lý. Có thể nhập tay mà không gọi AI.
+
+Nhật ký ghi tài khoản đang đăng nhập và cách chọn tệp. Một lượt đọc có thể xuất hiện trong nhật ký dù người gửi chưa lưu đề xuất. Ảnh nguồn quét không được lưu trong cơ sở dữ liệu của ứng dụng.
+
+---
+
+<a id="chay-thu"></a>
+
+## Chạy thử trên máy cá nhân
+
+Dùng Python 3.12, Node.js 22 và Git. Các lệnh bên dưới chạy trong Bash trên Linux, macOS hoặc WSL. Bản thử dùng SQLite riêng trên máy.
+
+```bash
+git clone --branch datimt-scan-v2 --single-branch https://github.com/BuiVanDat2208/datimt.git
+cd datimt
+python3.12 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt -r backend/tests/requirements.txt
+(cd web && npm ci --ignore-scripts && npm run build)
+```
+
+**Khởi tạo quản trị viên lần đầu.** Chạy trong terminal riêng. Lệnh sau tạo mã ngẫu nhiên và chỉ đưa giá trị băm vào cấu hình máy chủ. Giữ kín mã hiển thị và nhập vào ô **Mã kích hoạt quản trị** khi mở ứng dụng lần đầu.
+
+```bash
+unset DATABASE_URL REQUIRE_POSTGRES RENDER
+export LOCAL_HTTP=1
+export DATIMT_DATA="$PWD/data"
+activation="$(python -c 'import secrets; print(secrets.token_urlsafe(32))')"
+export SETUP_HASH="$(printf '%s' "$activation" | python -c 'import hashlib,sys; print(hashlib.sha256(sys.stdin.buffer.read()).hexdigest())')"
+printf 'Mã kích hoạt dùng một lần  %s\n' "$activation"
+unset activation
+python -m uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port 8000 --no-access-log
+```
+
+Mở [http://127.0.0.1:8000](http://127.0.0.1:8000). Đặt tên đăng nhập dài 3–48 ký tự, dùng chữ Latin không dấu, số, dấu chấm, gạch dưới hoặc gạch ngang. Mật khẩu dài ít nhất 10 ký tự. Sau khi đã tạo quản trị viên, giữ nguyên thư mục dữ liệu và chạy lại máy chủ mà không cần tạo mã mới.
+
+### Cấu hình máy chủ
+
+Ứng dụng đọc biến môi trường của tiến trình. Không đưa khóa, mật khẩu, mã kích hoạt hoặc tài liệu thực tế vào Git.
+
+| Biến | Công dụng |
+| --- | --- |
+| `DATABASE_URL` | Chuỗi kết nối PostgreSQL của máy chủ. Dùng kết nối TLS khi triển khai trực tuyến. |
+| `REQUIRE_POSTGRES` | Đặt `1` để dừng nếu thiếu PostgreSQL. Dockerfile đã bật sẵn. |
+| `SETUP_HASH` | SHA-256 dạng hex của mã kích hoạt cho cơ sở dữ liệu mới. |
+| `GEMINI_API_KEY` | Khóa Gemini riêng trên máy chủ. Có thể bỏ qua khi chỉ thử nhập tay. |
+| `GEMINI_MODEL` | Tùy chọn. Giá trị mặc định nằm trong [vision.py](backend/app/vision.py). |
+| `AI_DAILY_LIMIT` | Mặc định 150 lượt cho cả nhóm trong 24 giờ. Mỗi người tối đa 25 lượt trong một giờ. |
+| `DATIMT_DATA` | Thư mục SQLite khi chạy cục bộ. Mặc định là `data/`. |
+| `LOCAL_HTTP` | Chỉ đặt `1` khi thử ở địa chỉ loopback. Bỏ biến này khi triển khai qua HTTPS. |
+
+### Kiểm thử
+
+Từ thư mục gốc, kích hoạt môi trường Python rồi chạy lệnh dưới đây. Bộ kiểm thử dùng SQLite tạm, kiểm tra đăng nhập, phân quyền, sửa đồng thời, nhật ký và xuất tệp. Kiểm thử AI sử dụng dữ liệu mô phỏng.
+
+```bash
+unset DATABASE_URL REQUIRE_POSTGRES RENDER TEST_EMPTY_DATABASE
+PYTHONPATH=backend python -m pytest -q backend/tests
+(cd web && npm run build)
+```
+
+Chỉ chạy thử PostgreSQL trên cơ sở dữ liệu thử nghiệm trống và riêng biệt. Không trỏ bộ kiểm thử vào dữ liệu đang dùng.
+
+### Triển khai bằng Render và Neon
+
+1. Dùng PostgreSQL riêng cho từng nhóm. Sao lưu trước khi cập nhật hệ thống có dữ liệu. Với tài khoản ứng dụng giới hạn quyền, quản trị cơ sở dữ liệu cần chạy đầy đủ phần `DDL` trong [db.py](backend/app/db.py) và cấp quyền sử dụng schema, đọc và ghi các bảng cần thiết.
+2. Tạo Web Service dùng [Dockerfile](Dockerfile) ở gốc nhánh `datimt-scan-v2`. Đặt `DATABASE_URL`, `GEMINI_API_KEY` và giá trị `SETUP_HASH` của lần cài mới trong phần biến môi trường riêng của dịch vụ.
+3. Dùng HTTPS, đặt đường dẫn kiểm tra là `/api/health`. Sau khi triển khai, kiểm tra phiên bản, đăng nhập và thử một biên bản mẫu trước khi cấp quyền cho nhóm.
+4. Khi cập nhật, giữ nguyên cơ sở dữ liệu và cấu hình. Nếu dịch vụ đang triển khai thủ công, chọn đúng commit đã kiểm thử trên nhánh này.
+
+## Biên dịch ứng dụng điện thoại
+
+Hai dự án mở giao diện web qua HTTPS và tích hợp chức năng của điện thoại để chụp, lưu và chia sẻ tệp. Nếu chuyển máy chủ, cập nhật tên miền ở cả [Main.java](Mobile/Android/src/Main.java) và [DatIMT.swift](Mobile/iOS/DatIMT.swift).
+
+### Android 8 trở lên
+
+Cần JDK 21, Android SDK Platform 35, Build Tools 35.0.0, Python 3 và Bash. Đặt `ANDROID_HOME` trỏ tới SDK, `KEYSTORE` trỏ tới kho khóa ký và `PASSFILE` trỏ tới tệp mật khẩu của kho khóa. Dùng đường dẫn tuyệt đối và giữ hai tệp ký ngoài kho mã.
+
+```bash
+bash Mobile/Android/build.sh
+```
+
+Tập lệnh tạo `Mobile/Android/DatIMT_3.0.apk` và kiểm tra chữ ký. Dùng cùng khóa ký khi phát hành bản cập nhật cho người đã cài APK.
+
+### iPhone và iPad từ iOS 16
+
+Mở [DatIMT.xcodeproj](Mobile/iOS/DatIMT.xcodeproj/) bằng Xcode trên macOS. Chọn **Signing & Capabilities → Team**, đặt Bundle Identifier phù hợp rồi chạy trên thiết bị. Cần ký với tài khoản Apple phù hợp để phân phối. Kho này cung cấp mã nguồn iOS, chưa có bản IPA hoặc TestFlight.
+
+Trước khi triển khai rộng, thử chụp ảnh, xoay ảnh, lưu tệp và chia sẻ trên thiết bị thật của nhóm.

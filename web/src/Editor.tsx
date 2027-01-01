@@ -205,7 +205,16 @@ function Export({
       ready(new File([blob], filename, { type: blob.type }));
     });
   }, []);
+  const bridge = (window as any).DatIMTNative;
+  const ios = (window as any).webkit?.messageHandlers?.DatIMTNative;
+  function nativeFile(original: boolean, share: boolean) {
+    const data = { doc: doc.id, original, share };
+    if (bridge) bridge.exportDocument(JSON.stringify(data));
+    else ios.postMessage(data);
+  }
   function download() {
+    if (bridge || ios) return nativeFile(false, false);
+
     if (!file) return;
     const url = URL.createObjectURL(file),
       a = document.createElement("a");
@@ -214,7 +223,8 @@ function Export({
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 30000);
   }
-  const canShare = file && navigator.canShare?.({ files: [file] });
+  const canShare =
+    file && (bridge || ios || navigator.canShare?.({ files: [file] }));
   return (
     <Modal title="Xuất biên bản" close={close}>
       <div className="row">
@@ -232,7 +242,8 @@ function Export({
           onClick={() =>
             run(async () => {
               try {
-                await navigator.share({ files: [file], title: filename });
+                if (bridge || ios) return nativeFile(false, true);
+                await navigator.share({ files: [file!], title: filename });
               } catch (e: any) {
                 if (e.name !== "AbortError") throw e;
               }
@@ -255,6 +266,12 @@ function Export({
       <a
         className="link"
         href={"/api/" + path + "/download?original=true"}
+        onClick={(e) => {
+          if (bridge || ios) {
+            e.preventDefault();
+            nativeFile(true, false);
+          }
+        }}
         download
       >
         Tải mẫu gốc
@@ -443,6 +460,7 @@ export default function Editor({
         <div className="row">
           <FileIcon name={doc.filename} />
           <div>
+            <small>{doc.folder_name}</small>
             <h1>{doc.title}</h1>
             <small>
               {doc.closed
@@ -455,7 +473,7 @@ export default function Editor({
           </div>
         </div>
         <div className="row wrap actions">
-          {canOwner && (
+          {canOwner && !doc.folder && (
             <button onClick={() => show("share")}>
               <Users />
               Cùng làm

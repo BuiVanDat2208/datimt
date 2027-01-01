@@ -1,3 +1,4 @@
+import base64
 import json
 import os
 import re
@@ -13,7 +14,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import Field
 
 from . import auth, forms, pdf_forms, vision
-from .auth import Model, current, db_for, error, uid
+from .auth import Model, admin, current, db_for, error, uid
 from .db import Database
 
 
@@ -93,7 +94,23 @@ def entry(t, did, u, write=False, lock=False, original=False, metadata=False):
     d = t.one("SELECT " + attrs + " FROM documents WHERE id=?", (did,), lock=lock)
     if not d:
         error(404, "Không tìm thấy biên bản hoặc bạn không còn quyền truy cập.")
-    if u["role"] == "admin" or u["id"] == d["owner"]:
+    folder = t.one(
+        "SELECT f.id,f.name,f.owner,m.permission FROM document_folder x JOIN folders f ON f.id=x.folder LEFT JOIN folder_members m ON m.folder=f.id AND m.uid=? WHERE x.doc=?",
+        (u["id"], did),
+    )
+    d["folder"] = folder["id"] if folder else None
+    d["folder_name"] = folder["name"] if folder else ""
+    if folder:
+        perm = (
+            "owner"
+            if u["role"] == "admin" or folder["owner"] == u["id"]
+            else folder["permission"]
+        )
+        if not perm:
+            error(404, "Bạn chưa được phân công vào thư mục này.")
+        if perm == "edit" and u["id"] == d["owner"]:
+            perm = "owner"
+    elif u["role"] == "admin" or u["id"] == d["owner"]:
         perm = "owner"
     else:
         perm = (
@@ -156,31 +173,130 @@ def owner(d):
 
 @app.get("/api/health")
 def health():
-    return {"status": "ok", "version": "2.0"}
+    return {"status": "ok", "version": "3.0"}
 
 
 @app.get("/api/templates")
-def templates(u=Depends(current)):
+def templates(u=Depends(current), db=Depends(db_for)):
+    with db.tx() as t:
+        if t.one("SELECT k FROM config WHERE k='template_vrv'"):
+            return {"vrv": "Bảo dưỡng dàn lạnh VRV/VRF", **forms.TEMPLATES}
     return forms.TEMPLATES
+
+
+class FolderName(Model):
+    name: str = Field(min_length=1, max_length=90)
+
+
+@app.get("/api/folders")
+def folders(u=Depends(current), db=Depends(db_for)):
+    with db.tx() as t:
+        return t.all(
+            """SELECT f.id,f.name,f.owner,p.name AS creator,
+          CASE WHEN f.owner=? OR ?='admin' THEN 'owner' ELSE fm.permission END AS permission,
+          (SELECT count(*) FROM document_folder x WHERE x.folder=f.id) AS total
+          FROM folders f JOIN people p ON p.id=f.owner
+          LEFT JOIN folder_members fm ON fm.folder=f.id AND fm.uid=?
+          WHERE f.owner=? OR ?='admin' OR fm.uid IS NOT NULL ORDER BY f.created DESC""",
+            (u["id"], u["role"], u["id"], u["id"], u["role"]),
+        )
+
+
+@app.post("/api/folders")
+def new_folder(body: FolderName, u=Depends(current), db=Depends(db_for)):
+    name = body.name.strip()
+    if not name:
+        error(422, "Nhập tên thư mục.")
+    with db.tx(True) as t:
+        row = t.one(
+            "INSERT INTO folders VALUES(?,?,?,?) ON CONFLICT DO NOTHING RETURNING id",
+            (uid(), name, u["id"], timestamp()),
+        )
+        if not row:
+            error(409, "Bạn đã tạo thư mục tên này.")
+        return row
+
+
+def admin_folder(t, fid, u):
+    folder = t.one("SELECT * FROM folders WHERE id=?", (fid,))
+    if not folder or folder["owner"] != u["id"]:
+        error(403, "Chỉ phân công vào thư mục chung do quản trị viên tạo.")
+
+
+@app.get("/api/folders/{fid}/members")
+def assignments(fid: str, u=Depends(admin), db=Depends(db_for)):
+    with db.tx() as t:
+        admin_folder(t, fid, u)
+        return t.all(
+            """SELECT p.id,p.name,p.account,m.permission FROM people p
+          LEFT JOIN folder_members m ON m.uid=p.id AND m.folder=? WHERE p.enabled=1 AND p.role='member' ORDER BY p.name""",
+            (fid,),
+        )
+
+
+class Assignment(Model):
+    person: str
+    permission: Literal["view", "edit", "none"]
+
+
+@app.post("/api/folders/{fid}/members")
+def assign(fid: str, body: Assignment, u=Depends(admin), db=Depends(db_for)):
+    with db.tx(True) as t:
+        admin_folder(t, fid, u)
+        if not t.one(
+            "SELECT id FROM people WHERE id=? AND enabled=1 AND role='member'",
+            (body.person,),
+        ):
+            error(404, "Thành viên không hợp lệ.")
+        if body.permission == "none":
+            t.run(
+                "DELETE FROM folder_members WHERE folder=? AND uid=?",
+                (fid, body.person),
+            )
+        else:
+            t.run(
+                "INSERT INTO folder_members VALUES(?,?,?) ON CONFLICT(folder,uid) DO UPDATE SET permission=excluded.permission",
+                (fid, body.person, body.permission),
+            )
+    return {"ok": True}
 
 
 @app.get("/api/docs")
 def listing(u=Depends(current), db=Depends(db_for)):
     with db.tx() as t:
         return t.all(
-            """SELECT d.id,d.title,d.filename,d.owner,d.modified,d.closed,d.rev,p.name AS author,e.name AS editor,
-            CASE WHEN d.owner=? OR ?='admin' THEN 'owner' ELSE g.permission END AS permission
-            FROM documents d JOIN people p ON d.owner=p.id JOIN people e ON d.editor=e.id
-            LEFT JOIN grants_doc g ON g.doc=d.id AND g.uid=?
-            WHERE d.owner=? OR ?='admin' OR g.uid IS NOT NULL ORDER BY d.modified DESC""",
-            (u["id"], u["role"], u["id"], u["id"], u["role"]),
+            """WITH visible AS (
+        SELECT d.id,d.title,d.filename,d.owner,d.modified,d.closed,d.rev,p.name AS author,e.name AS editor,
+         f.id AS folder,f.name AS folder_name,
+         CASE WHEN ?='admin' OR f.owner=? THEN 'owner'
+         WHEN f.id IS NOT NULL THEN CASE WHEN fm.permission='edit' AND d.owner=? THEN 'owner' ELSE fm.permission END
+         WHEN d.owner=? THEN 'owner' ELSE g.permission END AS permission
+        FROM documents d JOIN people p ON d.owner=p.id JOIN people e ON d.editor=e.id
+        LEFT JOIN document_folder df ON d.id=df.doc LEFT JOIN folders f ON df.folder=f.id
+        LEFT JOIN folder_members fm ON fm.folder=f.id AND fm.uid=?
+        LEFT JOIN grants_doc g ON g.doc=d.id AND g.uid=?)
+        SELECT v.*, (SELECT COUNT(*) FROM scan_events sc WHERE sc.doc=v.id) AS scans,
+        (SELECT p.name FROM scan_events sc JOIN people p ON p.id=sc.actor WHERE sc.doc=v.id ORDER BY sc.created DESC LIMIT 1) AS uploader
+        FROM visible v WHERE permission IS NOT NULL ORDER BY modified DESC""",
+            (u["role"],) + (u["id"],) * 5,
         )
+
+
+@app.get("/api/activity")
+def activity(u=Depends(admin), db=Depends(db_for)):
+    with db.tx() as t:
+        return t.all("""SELECT s.*,p.name,p.account,d.title,f.name AS folder FROM scan_events s
+        JOIN people p ON p.id=s.actor JOIN documents d ON d.id=s.doc
+        LEFT JOIN document_folder df ON df.doc=s.doc LEFT JOIN folders f ON f.id=df.folder
+        ORDER BY s.created DESC LIMIT 300""")
 
 
 @app.post("/api/docs")
 def create(
     title: str = Form(..., max_length=120),
     template: str = Form(""),
+    folder: str = Form(""),
+    reuse: str = Form(""),
     file: UploadFile | None = File(None),
     u=Depends(current),
     db=Depends(db_for),
@@ -188,9 +304,21 @@ def create(
     auth.limit(db, "create" + u["id"], 35, 3600)
     if not title.strip():
         error(422, "Hãy đặt tên biên bản.")
-    if file:
+    if reuse:
+        with db.tx() as t:
+            old = entry(t, reuse, u, original=True)
+            data = old["original"]
+            name = old["filename"]
+    elif file:
         data = upload(file, 8)
         name = re.split(r"[/\\]", file.filename)[-1][-180:]
+    elif template == "vrv":
+        with db.tx() as t:
+            value = t.one("SELECT v FROM config WHERE k='template_vrv'")
+            if not value:
+                error(404, "Chưa có mẫu bảo dưỡng.")
+            data = base64.b64decode(value["v"])
+            name = "Bao_duong_VRV.xlsx"
     elif template in forms.TEMPLATES:
         name = "tpl_" + template + ".xlsx"
         data = (forms.ROOT / "templates" / name).read_bytes()
@@ -218,6 +346,18 @@ def create(
                 u["id"],
             ),
         )
+        if folder:
+            f = t.one(
+                "SELECT f.owner,m.permission FROM folders f LEFT JOIN folder_members m ON m.folder=f.id AND m.uid=? WHERE f.id=?",
+                (u["id"], folder),
+            )
+            if not f or (
+                u["role"] != "admin"
+                and u["id"] != f["owner"]
+                and f["permission"] != "edit"
+            ):
+                error(403, "Chưa có quyền tạo biên bản trong thư mục.")
+            t.run("INSERT INTO document_folder VALUES(?,?)", (did, folder))
         log(t, {"id": did, "rev": 1}, u, "Tạo biên bản")
     return {"id": did}
 
@@ -309,6 +449,8 @@ def members(did: str, u=Depends(current), db=Depends(db_for)):
     with db.tx() as t:
         d = entry(t, did, u, metadata=True)
         owner(d)
+        if d["folder"]:
+            error(403, "Phân quyền tại thư mục.")
         return t.all(
             """SELECT p.id,p.name,p.account,g.permission FROM people p
              LEFT JOIN grants_doc g ON g.doc=? AND g.uid=p.id
@@ -327,6 +469,8 @@ def share(did: str, body: Access, u=Depends(current), db=Depends(db_for)):
     with db.tx(True) as t:
         d = entry(t, did, u, lock=True)
         owner(d)
+        if d["folder"]:
+            error(403, "Phân quyền tại thư mục.")
         person = t.one(
             "SELECT name FROM people WHERE id=? AND role='member' AND enabled=1",
             (body.person,),
@@ -439,6 +583,8 @@ def scan(
     did: str,
     sheet: int = Form(0),
     angle: int = Form(0),
+    verify: bool = Form(False),
+    camera: bool = Form(False),
     instruction: str = Form("", max_length=400),
     file: UploadFile = File(...),
     u=Depends(current),
@@ -450,17 +596,47 @@ def scan(
     if angle not in (0, 90, 180, 270):
         error(422, "Góc xoay không hợp lệ.")
     quota(db, u)
-    with vision.GATE:
-        result = vision.suggest(
-            s,
-            d["entries"].get(str(sheet), {}),
-            upload(file),
-            file.filename.lower(),
-            angle,
-            instruction,
+    if verify:
+        quota(db, u)
+    data = upload(file)
+    name = file.filename.lower()
+    kind = (
+        "Tài liệu"
+        if name.endswith((".pdf", ".xlsx", ".docx"))
+        else "Chụp ảnh"
+        if camera
+        else "Tải ảnh"
+    )
+    event = uid()
+    with db.tx(True) as t:
+        t.run(
+            "INSERT INTO scan_events VALUES(?,?,?,?,?,?,?,?)",
+            (event, did, u["id"], timestamp(), kind, sheet + 1, "Đang đọc", 0),
         )
-    with db.tx() as t:
-        entry(t, did, u, True, metadata=True)
+    try:
+        with vision.GATE:
+            result = vision.suggest(
+                s,
+                d["entries"].get(str(sheet), {}),
+                data,
+                name,
+                angle,
+                instruction,
+                verify,
+            )
+        with db.tx() as t:
+            entry(t, did, u, True, metadata=True)
+    except Exception:
+        with db.tx(True) as t:
+            t.run(
+                "UPDATE scan_events SET outcome=? WHERE id=?", ("Chưa đọc được", event)
+            )
+        raise
+    with db.tx(True) as t:
+        t.run(
+            "UPDATE scan_events SET outcome=?,proposed=? WHERE id=?",
+            ("Đã đọc", len(result["cells"]), event),
+        )
     return result
 
 
