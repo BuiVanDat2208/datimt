@@ -84,6 +84,20 @@ class Database:
             c.close()
         with self.tx(True) as tx:
             if self.pool:
+                # A provisioned production role needs DML only. Refuse incomplete schemas.
+                if not tx.one(
+                    "SELECT has_schema_privilege(current_schema(), 'CREATE') AS allowed"
+                )["allowed"]:
+                    for table in (
+                        "people",
+                        "sessions",
+                        "limits",
+                        "documents",
+                        "grants_doc",
+                        "history",
+                    ):
+                        tx.run(f"SELECT 1 FROM {table} LIMIT 0")
+                    return
                 tx.run("SELECT pg_advisory_xact_lock(18340827)")
             for statement in DDL.split(";"):
                 if statement.strip():
