@@ -20,7 +20,7 @@ jobs:
         run: |
           xcodebuild -project Mobile/iOS/DatIMT.xcodeproj -target DatIMT -configuration Release -sdk iphoneos CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO ARCHS=arm64 CONFIGURATION_BUILD_DIR="$PWD/Payload" build
           plutil -lint Payload/DatIMT.app/Info.plist
-          lipo -verify_arch arm64 Payload/DatIMT.app/DatIMT
+          lipo Payload/DatIMT.app/DatIMT -verify_arch arm64
           ditto -c -k --keepParent Payload DatIMT_3.0_iOS_UNSIGNED.ipa
           unzip -tq DatIMT_3.0_iOS_UNSIGNED.ipa
       - uses: actions/upload-artifact@v4
