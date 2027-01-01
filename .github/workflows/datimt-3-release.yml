@@ -1,0 +1,24 @@
+name: DatIMT mobile release
+on:
+  push:
+    branches: [main]
+    paths: ['releases/3.0/DatIMT_3.0.apk']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  publish:
+    if: github.repository == 'BuiVanDat2208/datimt' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify APK and publish version 3.0
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo '1d7c46c00b56b59963dbf0a3050d0cf0a6cdafd225d845c537d0b19e07e8d356  releases/3.0/DatIMT_3.0.apk' | sha256sum -c -
+          git archive --format=zip -o DatIMT_iOS_Xcode_Source.zip HEAD Mobile/iOS
+          gh release create v3.0.0 releases/3.0/DatIMT_3.0.apk DatIMT_iOS_Xcode_Source.zip --target "$GITHUB_SHA" --title "DatIMT 3.0 · Android và web cho iPhone" --notes-file releases/3.0/README.md

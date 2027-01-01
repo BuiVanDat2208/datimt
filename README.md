@@ -4,7 +4,7 @@
 
 DatIMT giúp đội kỹ thuật chụp ghi chép viết tay, đối chiếu số liệu do Gemini đọc và điền vào mẫu Excel, Word hoặc PDF. Mỗi công trình có thể có một thư mục riêng với nhiều biên bản. Nhóm dùng chung một cơ sở dữ liệu và cần kết nối Internet khi làm việc trên bản trực tuyến.
 
-> **Đang tìm mã nguồn trên GitHub?** Chọn nhánh [`datimt-scan-v2`](https://github.com/BuiVanDat2208/datimt/tree/datimt-scan-v2). Tên nhánh được giữ từ phiên bản trước để dịch vụ Render tiếp tục dùng đúng nguồn.
+> [**Tải bản Android và xem cách cài trên iPhone**](releases/3.0/README.md) · Mã nguồn phát hành nằm trên nhánh `main`. Dịch vụ Render hiện dùng nhánh `datimt-scan-v2`.
 
 ## Dùng trên máy tính và điện thoại
 
@@ -72,7 +72,7 @@ Nhật ký ghi tài khoản đang đăng nhập và cách chọn tệp. Một l�
 Dùng Python 3.12, Node.js 22 và Git. Các lệnh bên dưới chạy trong Bash trên Linux, macOS hoặc WSL. Bản thử dùng SQLite riêng trên máy.
 
 ```bash
-git clone --branch datimt-scan-v2 --single-branch https://github.com/BuiVanDat2208/datimt.git
+git clone --branch main --single-branch https://github.com/BuiVanDat2208/datimt.git
 cd datimt
 python3.12 -m venv .venv
 source .venv/bin/activate
