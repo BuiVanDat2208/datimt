@@ -234,3 +234,90 @@ def test_invalid_files(clients):
             ).status_code
             == 422
         )
+
+
+def test_folders_and_activity(clients, monkeypatch):
+    admin = clients[0]
+    worker = TestClient(app, headers=HEAD)
+    stranger = TestClient(app, headers=HEAD)
+    pid = add(admin, worker, "employee03")
+    add(admin, stranger, "employee04")
+    fid = ok(admin.post("/api/folders", json={"name": "Chung"}))["id"]
+    private = ok(worker.post("/api/folders", json={"name": "Cá nhân"}))["id"]
+    assert ok(stranger.get("/api/folders")) == []
+    assert len(ok(admin.get("/api/folders"))) == 2
+    assert worker.get("/api/activity").status_code == 403
+    target = "/api/folders/" + fid + "/members"
+    assert worker.get(target).status_code == 403
+
+    def grant(perm):
+        ok(admin.post(target, json={"person": pid, "permission": perm}))
+
+    data = {"title": "Mẫu kiểm tra", "folder": fid, "template": "qc_inspection"}
+    grant("view")
+    assert worker.post("/api/docs", data=data).status_code == 403
+    grant("edit")
+    paths = [
+        "/api/docs/" + ok(worker.post("/api/docs", data=data))["id"] for _ in range(3)
+    ]
+    mine = (
+        "/api/docs/"
+        + ok(worker.post("/api/docs", data={**data, "folder": private}))["id"]
+    )
+    assert admin.get(mine).status_code == 200 and stranger.get(mine).status_code == 404
+    for path in paths:
+        assert stranger.get(path).status_code == 404
+        assert worker.get(path + "/members").status_code == 403
+    assert len(ok(worker.get("/api/docs"))) == 4
+    monkeypatch.setattr(vision, "suggest", lambda *a: {"cells": [], "note": ""})
+    ok(
+        worker.post(
+            paths[1] + "/scan",
+            data={"camera": "true"},
+            files={"file": ("test.jpg", b"mock")},
+        )
+    )
+    event = ok(admin.get("/api/activity"))[0]
+    assert event["account"] == "employee03" and event["kind"] == "Chụp ảnh"
+    assert any(
+        d["uploader"] == "employee03" and d["scans"] == 1
+        for d in ok(admin.get("/api/docs"))
+    )
+    grant("view")
+    assert patch(worker, paths[0], {"B3": "1"}).status_code == 403
+    grant("none")
+    assert len(ok(worker.get("/api/docs"))) == 1
+    assert worker.get(paths[0] + "/download").status_code == 404
+    assert (
+        worker.post(
+            "/api/docs", data={"title": "Copy", "reuse": paths[0].split("/")[-1]}
+        ).status_code
+        == 404
+    )
+
+
+def test_second_read_conflict(monkeypatch):
+    sheet = {
+        "name": "VRV",
+        "fixed": {"A1": "VRV/VRF", "L6": "Dòng điện (A)"},
+        "hints": {},
+        "fields": ["J8", "J14", "G9", "A14"],
+    }
+    monkeypatch.setattr(vision, "source_parts", lambda *a: [])
+    values = iter(["14,2", "19,2"])
+
+    def request(*a):
+        return {
+            "cells": [
+                {"key": "J8", "value": next(values), "confidence": "high"},
+                {"key": "G9", "value": "3", "confidence": "high"},
+                {"key": "J14", "value": "Tên"},
+                {"key": "A14", "value": "Tên"},
+            ]
+        }
+
+    monkeypatch.setattr(vision, "request_ai", request)
+    r = vision.suggest(sheet, {}, b"", "", 0, "", True)
+    assert len(r["cells"]) == 2
+    assert all(c["confidence"] != "high" for c in r["cells"])
+    assert "19,2" in r["cells"][0]["reason"]

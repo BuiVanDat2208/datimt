@@ -2,6 +2,13 @@ import React, { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
   ArrowRight,
+  FolderPlus,
+  FolderOpen,
+  FolderClosed,
+  UserRound,
+  Activity,
+  CopyPlus,
+  PencilLine,
   ChevronRight,
   Camera,
   Files,
@@ -37,6 +44,7 @@ import {
 } from "./shared";
 import Editor from "./Editor";
 import "./style.css";
+import "./work.css";
 
 type Session = { user: Person | null; setup: boolean; ai: boolean };
 const token = new URLSearchParams(location.hash.slice(1)).get("activate") || "";
@@ -319,16 +327,23 @@ function People() {
 }
 
 function NewDoc({
+  folders,
+  initial,
+  copy,
   go,
   close,
 }: {
+  folders: Folder[];
+  initial: string;
+  copy?: RecordDoc;
   go: (id: string) => void;
   close: () => void;
 }) {
   const [options, set] = useState<Record<string, string>>({}),
     [template, select] = useState(""),
     [file, setFile] = useState<File>(),
-    [title, name] = useState("");
+    [dir, choose] = useState(initial),
+    [title, name] = useState(copy ? copy.title + " (mới)" : "");
   const { busy, run, err, setErr } = useJob();
   useEffect(() => {
     api("templates")
@@ -344,54 +359,81 @@ function NewDoc({
           run(async () => {
             const f = new FormData();
             f.set("title", title);
-            if (file) f.set("file", file);
+            f.set("folder", dir);
+            if (copy) f.set("reuse", copy.id);
+            else if (file) f.set("file", file);
             else if (template) f.set("template", template);
             else throw Error("Vui lòng chọn mẫu.");
             go((await api("docs", f)).id);
           });
         }}
       >
-        <label className={"drop " + (file ? "selected" : "")}>
-          <FileUp size={26} />
-          <b>{file?.name || "Tải mẫu của bạn lên"}</b>
-          <small>Excel (.xlsx), Word (.docx) hoặc PDF · tối đa 8 MB</small>
-          <input
-            key={file?.name || "upload"}
-            type="file"
-            hidden
-            accept=".xlsx,.docx,.pdf"
-            onChange={(e) => {
-              const f = e.target.files?.[0];
-              if (f) {
-                setFile(f);
-                select("");
-                name(f.name.replace(/\.\w+$/, ""));
-              }
-            }}
-          />
+        <label>
+          Lưu vào
+          <select value={dir} onChange={(e) => choose(e.target.value)}>
+            <option value="">Cá nhân · ngoài thư mục</option>
+            {folders
+              .filter((f) => f.permission !== "view")
+              .map((f) => (
+                <option key={f.id} value={f.id}>
+                  {f.name} · {f.creator}
+                </option>
+              ))}
+          </select>
         </label>
-        <small>
-          Với Word, dùng ô bảng trống, dòng chấm hoặc {"{{Tên trường}}"}. PDF
-          scan có thể đặt ô trực tiếp trên trang.
-        </small>
-        <b>Hoặc chọn mẫu Excel có sẵn</b>
-        <div className="options">
-          {Object.entries(options).map(([k, v]) => (
-            <button
-              className={template === k ? "selected" : ""}
-              type="button"
-              key={k}
-              onClick={() => {
-                select(k);
-                setFile(undefined);
-                name(v);
-              }}
-            >
-              <FileIcon name="a.xlsx" />
-              {v}
-            </button>
-          ))}
-        </div>
+        {dir && (
+          <small>Người có quyền trong thư mục này sẽ thấy biên bản.</small>
+        )}
+        {copy ? (
+          <div className="tip">
+            Tạo bản trống từ {copy.filename}. Hãy kiểm tra dữ liệu có sẵn trong
+            mẫu gốc trước khi chia sẻ.
+          </div>
+        ) : (
+          <>
+            <label className={"drop " + (file ? "selected" : "")}>
+              <FileUp size={26} />
+              <b>{file?.name || "Tải mẫu của bạn lên"}</b>
+              <small>Excel (.xlsx), Word (.docx) hoặc PDF · tối đa 8 MB</small>
+              <input
+                key={file?.name || "upload"}
+                type="file"
+                hidden
+                accept=".xlsx,.docx,.pdf"
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  if (f) {
+                    setFile(f);
+                    select("");
+                    name(f.name.replace(/\.\w+$/, ""));
+                  }
+                }}
+              />
+            </label>
+            <small>
+              Với Word, dùng ô bảng trống, dòng chấm hoặc {"{{Tên trường}}"}.
+              PDF scan có thể đặt ô trực tiếp trên trang.
+            </small>
+            <b>Hoặc chọn mẫu Excel có sẵn</b>
+            <div className="options">
+              {Object.entries(options).map(([k, v]) => (
+                <button
+                  className={template === k ? "selected" : ""}
+                  type="button"
+                  key={k}
+                  onClick={() => {
+                    select(k);
+                    setFile(undefined);
+                    name(v);
+                  }}
+                >
+                  <FileIcon name="a.xlsx" />
+                  {v}
+                </button>
+              ))}
+            </div>
+          </>
+        )}
         <label>
           Tên biên bản
           <input
@@ -418,6 +460,116 @@ function NewDoc({
   );
 }
 
+type Folder = {
+  id: string;
+  name: string;
+  owner: string;
+  creator: string;
+  permission: string;
+  total: number;
+};
+type RecordDoc = Doc & {
+  folder: string | null;
+  folder_name: string;
+  scans: number;
+  uploader: string;
+};
+type EventRow = {
+  id: string;
+  doc: string;
+  name: string;
+  account: string;
+  title: string;
+  folder: string;
+  kind: string;
+  outcome: string;
+  created: number;
+  proposed: number;
+  page_no: number;
+};
+function FoldersPanel({
+  folder,
+  close,
+  created,
+}: {
+  folder?: Folder;
+  close: () => void;
+  created: (s: string) => void;
+}) {
+  const [people, set] = useState<Person[]>([]),
+    [name, rename] = useState("");
+  const { busy, run, err } = useJob();
+  const path = "folders/" + folder?.id + "/members";
+  const load = async () => set(await api(path));
+  useEffect(() => {
+    if (folder) run(load);
+  }, []);
+  return (
+    <Modal title={folder ? "Phân công thư mục" : "Tạo thư mục"} close={close}>
+      {folder ? (
+        <>
+          <h2>{folder.name}</h2>
+          <p>
+            Quyền áp dụng cho toàn bộ biên bản trong thư mục, kể cả biên bản tạo
+            sau này. Thu hồi quyền cũng ngừng truy cập các biên bản đã tạo tại
+            đây.
+          </p>
+          {people.map((p) => (
+            <div className="apart" key={p.id}>
+              <div>
+                <b>{p.name}</b>
+                <small>{p.account}</small>
+              </div>
+              <select
+                aria-label={"Quyền của " + p.name}
+                disabled={busy}
+                value={p.permission || "none"}
+                onChange={(e) => {
+                  const permission = e.target.value;
+                  run(async () => {
+                    await api(path, { person: p.id, permission });
+                    await load();
+                  });
+                }}
+              >
+                <option value="none">Không truy cập</option>
+                <option value="view">Chỉ xem</option>
+                <option value="edit">Tạo và sửa</option>
+              </select>
+            </div>
+          ))}
+          {!people.length && !busy && (
+            <p>Thêm tài khoản tại mục Thành viên trước khi phân công.</p>
+          )}
+        </>
+      ) : (
+        <form
+          className="stack"
+          onSubmit={(e) => {
+            e.preventDefault();
+            run(async () => created((await api("folders", { name })).id));
+          }}
+        >
+          <label>
+            Tên thư mục
+            <input
+              value={name}
+              autoFocus
+              required
+              maxLength={90}
+              onChange={(e) => rename(e.target.value)}
+              placeholder="Ví dụ: Bảo trì tòa M1"
+            />
+          </label>
+          <button className="primary" disabled={busy}>
+            Tạo thư mục
+          </button>
+        </form>
+      )}
+      <Warn text={err} />
+    </Modal>
+  );
+}
 function Home({
   go,
   me,
@@ -427,155 +579,352 @@ function Home({
   me: Person;
   ai: boolean;
 }) {
-  const [all, set] = useState<Doc[]>([]),
-    [modal, show] = useState(false),
+  const isAdmin = me.role === "admin";
+  const [docs, setDocs] = useState<RecordDoc[]>([]),
+    [folders, setFolders] = useState<Folder[]>([]),
+    [modal, show] = useState(""),
     [q, search] = useState(""),
-    [filter, choose] = useState("Tất cả");
-  const { run, busy, err, setErr } = useJob();
+    [state, filter] = useState("all"),
+    [events, setEvents] = useState<EventRow[]>([]),
+    [fid, focus] = useState(
+      () => sessionStorage.getItem("dir:" + me.id) || "all",
+    ),
+    [copy, reuse] = useState<RecordDoc>();
+  const { busy, err, run, setErr } = useJob();
+  function select(id: string) {
+    focus(id);
+    sessionStorage.setItem("dir:" + me.id, id);
+    search("");
+    filter("all");
+  }
+  async function load() {
+    const [f, d, ev] = await Promise.all([
+      api("folders"),
+      api("docs"),
+      isAdmin ? api("activity") : Promise.resolve([]),
+    ]);
+    setFolders(f);
+    setDocs(d);
+    setEvents(ev);
+    setErr("");
+    if (
+      !["all", "personal", "activity"].includes(fid) &&
+      !f.some((a: Folder) => a.id === fid)
+    )
+      select("all");
+  }
   useEffect(() => {
-    let active = true;
-    async function load() {
-      const docs = await api("docs");
-      if (active) {
-        set(docs);
-        setErr("");
-      }
-    }
     run(load);
-    const timer = setInterval(() => {
+    const t = setInterval(() => {
       if (!document.hidden) load().catch((e) => setErr(message(e)));
     }, 20000);
-    return () => {
-      active = false;
-      clearInterval(timer);
-    };
-  }, []);
-  const list = all.filter(
+    return () => clearInterval(t);
+  }, [fid]);
+  const folder = folders.find((f) => f.id === fid),
+    history = fid === "activity" && isAdmin;
+  const subset = docs.filter(
     (d) =>
-      (d.title + " " + d.author + " " + d.filename)
-        .toLowerCase()
-        .includes(q.trim().toLowerCase()) &&
-      (filter === "Tất cả" ||
-        (filter === "Đã chốt"
-          ? d.closed
-          : filter === "Đang làm"
-            ? !d.closed
-            : d.owner !== me.id)),
+      fid === "all" ||
+      (fid === "personal" ? !d.folder && d.owner === me.id : d.folder === fid),
   );
+  const group = history
+    ? "Nhật ký tải lên"
+    : folder?.name || (fid === "personal" ? "Cá nhân" : "Tất cả biên bản");
+  const list = subset.filter(
+    (d) =>
+      (
+        d.title +
+        " " +
+        d.author +
+        " " +
+        d.folder_name +
+        " " +
+        (d.uploader || "")
+      )
+        .toLowerCase()
+        .includes(q.toLowerCase()) &&
+      (state === "all" || (state === "done" ? d.closed : !d.closed)),
+  );
+  const matching = events.filter((e) =>
+    (e.name + " " + e.account + " " + e.title + " " + (e.folder || ""))
+      .toLowerCase()
+      .includes(q.toLowerCase()),
+  );
+  const active = subset.filter((x) => !x.closed).length;
+  function newDoc(from?: RecordDoc) {
+    reuse(from);
+    show("doc");
+  }
   return (
-    <div className="stack home">
-      <div className="apart wrap">
-        <div>
-          <h1>Biên bản</h1>
-          <p>
-            {me.role === "admin"
-              ? "Toàn bộ biên bản của nhóm."
-              : "Các biên bản của bạn và được chia sẻ với bạn."}
-          </p>
+    <div className="work">
+      <aside>
+        <div className="apart">
+          <b className="eyebrow">Không gian làm việc</b>
+          <button
+            aria-label="Tạo thư mục"
+            className="icon"
+            onClick={() => show("folder")}
+          >
+            <FolderPlus />
+          </button>
         </div>
-        <button className="primary" onClick={() => show(true)}>
-          <Plus />
-          Tạo biên bản
-        </button>
-      </div>
-      {!ai && (
-        <Warn text="Máy chủ chưa có khóa Gemini. Bạn vẫn có thể nhập tay." />
-      )}
-      {!all.length && !busy && (
-        <div className="welcome">
-          <div>
-            <span className="eyebrow">Bắt đầu</span>
-            <h2>Chọn mẫu, rồi chụp ghi chép</h2>
-            <p>Đọc chữ viết tay, kiểm tra ô AI đề xuất và lưu vào mẫu gốc.</p>
-            <button onClick={() => show(true)}>
-              <FileUp />
-              Chọn mẫu biên bản
-            </button>
-          </div>
-          <div className="welcomeicons">
+        <div className="directions">
+          <button
+            onClick={() => select("all")}
+            className={fid === "all" ? "here" : ""}
+          >
             <Files />
-            <Camera />
-            <BookOpenCheck />
-          </div>
-        </div>
-      )}
-      <div className="apart wrap">
-        <div className="row filters">
-          {["Tất cả", "Đang làm", "Đã chốt", "Được chia sẻ"].map((k) => (
+            Tất cả biên bản <em>{docs.length}</em>
+          </button>
+          <button
+            onClick={() => select("personal")}
+            className={fid === "personal" ? "here" : ""}
+          >
+            <UserRound />
+            Cá nhân
+          </button>
+          {isAdmin && (
             <button
-              key={k}
-              className={filter === k ? "current" : ""}
-              onClick={() => choose(k)}
+              onClick={() => select("activity")}
+              className={history ? "here" : ""}
             >
-              {k}
+              <Activity />
+              Nhật ký tải lên
+            </button>
+          )}
+        </div>
+        <div className="apart folderhead">
+          <b>Thư mục</b>
+          <button className="plain" onClick={() => show("folder")}>
+            <Plus />
+            Tạo mới
+          </button>
+        </div>
+        <div className="directions dirs">
+          {folders.map((f) => (
+            <button
+              key={f.id}
+              onClick={() => select(f.id)}
+              className={fid === f.id ? "here" : ""}
+            >
+              {f.owner === me.id ? <FolderClosed /> : <FolderOpen />}
+              <span>
+                {f.name}
+                <small>
+                  {f.owner === me.id
+                    ? isAdmin
+                      ? "Quản lý"
+                      : "Riêng tư"
+                    : isAdmin
+                      ? f.creator
+                      : f.permission === "view"
+                        ? "Chỉ xem"
+                        : "Được phân công"}
+                </small>
+              </span>
+              <em>{f.total}</em>
             </button>
           ))}
         </div>
+        {!folders.length && (
+          <small>
+            {isAdmin
+              ? "Tạo thư mục theo dự án rồi phân công thành viên."
+              : "Thư mục riêng và thư mục được giao sẽ hiện tại đây."}
+          </small>
+        )}
+      </aside>
+      <section className="stack workspace">
+        <div className="apart wrap">
+          <div>
+            <div className="eyebrow">
+              {isAdmin ? "Quản trị nhóm" : "Công việc của tôi"}
+            </div>
+            <h1>{group}</h1>
+          </div>
+          <div className="row wrap">
+            {isAdmin && folder?.owner === me.id && (
+              <button onClick={() => show("assign")}>
+                <Users />
+                Phân công
+              </button>
+            )}
+            {!history && folder?.permission !== "view" && (
+              <button className="primary" onClick={() => newDoc()}>
+                <Plus />
+                Tạo biên bản
+              </button>
+            )}
+          </div>
+        </div>
+        {!ai && (
+          <Warn text="Chưa có cấu hình AI, vẫn có thể nhập liệu thủ công." />
+        )}
+        <Warn text={err} />
+        {!history ? (
+          <div className="overview">
+            {[
+              ["all", "Tất cả", subset.length, Files],
+              ["working", "Đang làm", active, PencilLine],
+              ["done", "Đã chốt", subset.length - active, BookOpenCheck],
+            ].map(([id, title, num, Icon]: any) => (
+              <button
+                key={id}
+                className={state === id ? "picked" : ""}
+                onClick={() => filter(id)}
+              >
+                <Icon />
+                <span>
+                  {title}
+                  <strong>{num}</strong>
+                </span>
+              </button>
+            ))}
+          </div>
+        ) : (
+          <p>
+            300 lượt đọc gần nhất. Mỗi lượt ghi nhận tài khoản đã gửi, kể cả khi
+            người dùng chưa xác nhận điền.
+          </p>
+        )}
         <label className="search">
-          <Search size={18} />
+          <Search />
           <input
             type="search"
-            placeholder="Tìm tên hoặc người tạo"
+            placeholder="Tìm biên bản, thư mục hoặc nhân viên"
             value={q}
             onChange={(e) => search(e.target.value)}
           />
         </label>
-      </div>
-      <Warn text={err} />
-      <section className="panel">
-        {!!list.length && (
-          <div className="docline tablehead">
-            <span>Tên biên bản</span>
-            <span>Người tạo</span>
-            <span>Trạng thái</span>
-            <span>Cập nhật</span>
-          </div>
-        )}
-        {list.map((d) => (
-          <button className="docline" key={d.id} onClick={() => go(d.id)}>
-            <div className="row">
-              <FileIcon name={d.filename} />
-              <div className="grow">
-                <b>{d.title}</b>
-                <small>
-                  {ext(d.filename).toUpperCase()} ·{" "}
-                  {d.permission === "view" ? "Chỉ xem" : "Bản " + d.rev}
-                </small>
-              </div>
-            </div>
-            <span>{d.author}</span>
-            <span className={"tag " + (d.closed ? "closed" : "")}>
-              {d.closed ? "Đã chốt" : "Đang làm"}
-            </span>
-            <small>{date(d.modified)}</small>
-            <ChevronRight size={18} />
-          </button>
-        ))}
-        {!list.length && (
-          <div className="empty">
-            {busy ? (
+        <div className="panel rec">
+          {busy ? (
+            <div className="empty">
               <Busy />
-            ) : (
-              <>
-                <Files />
-                <b>
-                  {all.length ? "Không tìm thấy biên bản" : "Chưa có biên bản"}
-                </b>
-                <small>
-                  {all.length
-                    ? "Thử một từ khóa hoặc bộ lọc khác."
-                    : "Biên bản của bạn sẽ xuất hiện tại đây."}
-                </small>
-              </>
-            )}
-          </div>
+            </div>
+          ) : history ? (
+            <>
+              {matching.map((e) => (
+                <button
+                  className="eventline"
+                  key={e.id}
+                  onClick={() => go(e.doc)}
+                >
+                  <div className="avatar">{e.name[0]}</div>
+                  <div className="grow">
+                    <b>
+                      {e.name} <small>@{e.account}</small>
+                    </b>
+                    <span>
+                      {e.kind} · {e.title} · Trang {e.page_no}
+                    </span>
+                    <small>
+                      {e.folder || "Ngoài thư mục"} · {date(e.created)}
+                    </small>
+                  </div>
+                  <div>
+                    <b>{e.outcome}</b>
+                    <small>{e.proposed} ô đề xuất</small>
+                  </div>
+                </button>
+              ))}
+              {!matching.length && (
+                <div className="empty">
+                  <Camera />
+                  Chưa có lượt tải lên phù hợp
+                </div>
+              )}
+            </>
+          ) : (
+            <>
+              {list.map((d) => (
+                <div className="record" key={d.id}>
+                  <button className="recline" onClick={() => go(d.id)}>
+                    <FileIcon name={d.filename} />
+                    <div className="desc">
+                      <b>{d.title}</b>
+                      <small>
+                        {d.folder_name || "Ngoài thư mục"} ·{" "}
+                        {ext(d.filename).toUpperCase()} · {date(d.modified)}
+                      </small>
+                    </div>
+                    <div className="by">
+                      <span>
+                        Tạo bởi <b>{d.author}</b>
+                      </span>
+                      <small>
+                        {d.uploader
+                          ? "Gửi gần nhất: " + d.uploader + " (" + d.scans + ")"
+                          : "Chưa ghi nhận lượt gửi"}
+                      </small>
+                    </div>
+                    <span className={"tag " + (d.closed ? "closed" : "")}>
+                      {d.closed
+                        ? "Đã chốt"
+                        : d.permission === "view"
+                          ? "Chỉ xem"
+                          : "Đang làm"}
+                    </span>
+                    <ChevronRight />
+                  </button>
+                  {d.permission !== "view" && (
+                    <button
+                      title="Tạo biên bản khác từ mẫu gốc"
+                      aria-label={"Dùng lại mẫu " + d.title}
+                      className="icon copy"
+                      onClick={() => newDoc(d)}
+                    >
+                      <CopyPlus />
+                    </button>
+                  )}
+                </div>
+              ))}
+              {!list.length && (
+                <div className="empty">
+                  <Files />
+                  <b>
+                    {subset.length
+                      ? "Không tìm thấy biên bản"
+                      : "Chưa có biên bản"}
+                  </b>
+                  <small>
+                    {folder?.permission === "view"
+                      ? "Bạn đang có quyền xem."
+                      : "Chọn mẫu, chụp ghi chép và kiểm tra số liệu trước khi lưu."}
+                  </small>
+                </div>
+              )}
+            </>
+          )}
+        </div>
+        {!history && list.length > 0 && (
+          <small className="row">
+            <CopyPlus size={16} /> Dùng lại mẫu gốc để tạo biên bản mới, không
+            sao chép số liệu đã nhập.
+          </small>
         )}
       </section>
-      {modal && <NewDoc close={() => show(false)} go={go} />}
+      {modal === "doc" && (
+        <NewDoc
+          go={go}
+          close={() => show("")}
+          folders={folders}
+          initial={copy?.folder || folder?.id || ""}
+          copy={copy}
+        />
+      )}
+      {(modal === "folder" || modal === "assign") && (
+        <FoldersPanel
+          folder={modal === "assign" ? folder : undefined}
+          close={() => show("")}
+          created={(id) => {
+            show("");
+            select(id);
+          }}
+        />
+      )}
     </div>
   );
 }
-
 function App() {
   const [session, set] = useState<Session>(),
     [error, warn] = useState(""),

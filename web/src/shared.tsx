@@ -31,6 +31,8 @@ export type Sheet = {
   boxes: Record<string, number[]>;
 };
 export type Doc = {
+  folder?: string;
+  folder_name?: string;
   id: string;
   title: string;
   filename: string;
