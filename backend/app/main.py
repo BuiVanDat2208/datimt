@@ -1,0 +1,499 @@
+import json
+import os
+import re
+import time
+from contextlib import asynccontextmanager
+from typing import Literal
+from urllib.parse import quote
+
+from fastapi import Depends, FastAPI, File, Form, Request, Response, UploadFile
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import Field
+
+from . import auth, forms, pdf_forms, vision
+from .auth import Model, current, db_for, error, uid
+from .db import Database
+
+
+@asynccontextmanager
+async def lifespan(api):
+    api.state.db = Database()
+    yield
+    api.state.db.close()
+
+
+app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+app.include_router(auth.router)
+
+
+@app.middleware("http")
+async def headers(req: Request, call_next):
+    if req.method not in ("GET", "HEAD"):
+        if (
+            req.headers.get("x-datimt") != "1"
+            or req.headers.get("sec-fetch-site") == "cross-site"
+        ):
+            return JSONResponse({"detail": "Yêu cầu không hợp lệ."}, 403)
+        size = req.headers.get("content-length", "")
+        if not size.isdigit() or int(size) > 13 * 1024**2:
+            return JSONResponse({"detail": "Yêu cầu quá lớn. Tệp tối đa 12 MB."}, 413)
+    res = await call_next(req)
+    res.headers.update(
+        {
+            "X-Frame-Options": "DENY",
+            "X-Content-Type-Options": "nosniff",
+            "Referrer-Policy": "no-referrer",
+            "Content-Security-Policy": "default-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self'; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; frame-src 'self' blob:",
+            "Permissions-Policy": "camera=(self), microphone=(), geolocation=()",
+            "Cache-Control": "private, no-store"
+            if req.url.path.startswith("/api/")
+            else "no-cache",
+        }
+    )
+    if os.getenv("RENDER"):
+        res.headers["Strict-Transport-Security"] = "max-age=31536000"
+    return res
+
+
+@app.exception_handler(RequestValidationError)
+async def invalid(req, exc):
+    return JSONResponse(
+        {
+            "detail": "Thông tin chưa hợp lệ. Kiểm tra tên đăng nhập, độ dài mật khẩu và các ô nhập."
+        },
+        422,
+    )
+
+
+def dumps(v):
+    return json.dumps(v, ensure_ascii=False, separators=(",", ":"))
+
+
+def timestamp():
+    return int(time.time() * 1000)
+
+
+def upload(file, mb=12):
+    if not file or not file.filename:
+        error(422, "Chưa có tệp.")
+    data = file.file.read(mb * 1024**2 + 1)
+    if not data or len(data) > mb * 1024**2:
+        error(413, f"Vui lòng chọn tệp có nội dung và không quá {mb} MB.")
+    return data
+
+
+def entry(t, did, u, write=False, lock=False, original=False, metadata=False):
+    attrs = "id,title,rev,closed,owner,filename,modified,editor"
+    if not metadata:
+        attrs += ",layout,entries"
+    if original:
+        attrs += ",original"
+    d = t.one("SELECT " + attrs + " FROM documents WHERE id=?", (did,), lock=lock)
+    if not d:
+        error(404, "Không tìm thấy biên bản hoặc bạn không còn quyền truy cập.")
+    if u["role"] == "admin" or u["id"] == d["owner"]:
+        perm = "owner"
+    else:
+        perm = (
+            t.one(
+                "SELECT permission FROM grants_doc WHERE doc=? AND uid=?",
+                (did, u["id"]),
+            )
+            or {}
+        ).get("permission")
+        if not perm:
+            error(404, "Không tìm thấy biên bản hoặc bạn không còn quyền truy cập.")
+    if write and (perm == "view" or d["closed"]):
+        error(403, "Biên bản đã khóa hoặc bạn chỉ được xem.")
+    d["permission"] = perm
+    if not metadata:
+        for k in ("entries", "layout"):
+            d[k] = json.loads(d[k])
+    return d
+
+
+def log(t, d, u, action, changes=None):
+    t.run(
+        "INSERT INTO history VALUES(?,?,?,?,?,?,?)",
+        (uid(), d["id"], u["id"], action, timestamp(), d["rev"], dumps(changes or {})),
+    )
+
+
+def save(t, d, u, action, changes=None):
+    d["rev"] += 1
+    encoded = dumps(d["entries"])
+    if len(encoded) > 2000000:
+        error(422, "Đã đạt giới hạn nội dung. Vui lòng tạo biên bản tiếp theo.")
+    t.run(
+        """UPDATE documents SET layout=?,entries=?,rev=?,editor=?,modified=?,closed=?,title=? WHERE id=?""",
+        (
+            dumps(d["layout"]),
+            encoded,
+            d["rev"],
+            u["id"],
+            timestamp(),
+            d["closed"],
+            d["title"],
+            d["id"],
+        ),
+    )
+    log(t, d, u, action, changes)
+    return {"rev": d["rev"]}
+
+
+def page(d, i):
+    if not 0 <= i < len(d["layout"]):
+        error(422, "Trang không hợp lệ.")
+    return d["layout"][i]
+
+
+def owner(d):
+    if d["permission"] != "owner":
+        error(403, "Chỉ người tạo và quản trị viên có quyền này.")
+
+
+@app.get("/api/health")
+def health():
+    return {"status": "ok", "version": "2.0"}
+
+
+@app.get("/api/templates")
+def templates(u=Depends(current)):
+    return forms.TEMPLATES
+
+
+@app.get("/api/docs")
+def listing(u=Depends(current), db=Depends(db_for)):
+    with db.tx() as t:
+        return t.all(
+            """SELECT d.id,d.title,d.filename,d.owner,d.modified,d.closed,d.rev,p.name AS author,e.name AS editor,
+            CASE WHEN d.owner=? OR ?='admin' THEN 'owner' ELSE g.permission END AS permission
+            FROM documents d JOIN people p ON d.owner=p.id JOIN people e ON d.editor=e.id
+            LEFT JOIN grants_doc g ON g.doc=d.id AND g.uid=?
+            WHERE d.owner=? OR ?='admin' OR g.uid IS NOT NULL ORDER BY d.modified DESC""",
+            (u["id"], u["role"], u["id"], u["id"], u["role"]),
+        )
+
+
+@app.post("/api/docs")
+def create(
+    title: str = Form(..., max_length=120),
+    template: str = Form(""),
+    file: UploadFile | None = File(None),
+    u=Depends(current),
+    db=Depends(db_for),
+):
+    auth.limit(db, "create" + u["id"], 35, 3600)
+    if not title.strip():
+        error(422, "Hãy đặt tên biên bản.")
+    if file:
+        data = upload(file, 8)
+        name = re.split(r"[/\\]", file.filename)[-1][-180:]
+    elif template in forms.TEMPLATES:
+        name = "tpl_" + template + ".xlsx"
+        data = (forms.ROOT / "templates" / name).read_bytes()
+    else:
+        error(422, "Chọn một mẫu có sẵn hoặc tải mẫu lên.")
+    if name.lower().endswith(".pdf"):
+        layout = pdf_forms.inspect_pdf(data)
+    else:
+        layout = forms.inspect_form(data, name)
+    if not any(s["fields"] for s in layout) and layout[0]["path"] != "pdf":
+        error(422, "Không có trường trống để điền.")
+    did = uid()
+    with db.tx(True) as t:
+        t.run(
+            """INSERT INTO documents(id,title,owner,filename,original,layout,modified,editor)
+                 VALUES(?,?,?,?,?,?,?,?)""",
+            (
+                did,
+                title.strip(),
+                u["id"],
+                name,
+                data,
+                dumps(layout),
+                timestamp(),
+                u["id"],
+            ),
+        )
+        log(t, {"id": did, "rev": 1}, u, "Tạo biên bản")
+    return {"id": did}
+
+
+@app.get("/api/docs/{did}")
+def detail(did: str, since: int = 0, u=Depends(current), db=Depends(db_for)):
+    with db.tx() as t:
+        if since:
+            meta = entry(t, did, u, metadata=True)
+            if meta["rev"] == since:
+                return {"same": True}
+        d = entry(t, did, u)
+        d["editor_name"] = t.one("SELECT name FROM people WHERE id=?", (d["editor"],))[
+            "name"
+        ]
+        for sheet in d["layout"]:
+            sheet.pop("context", None)
+        return d
+
+
+class Patch(Model):
+    sheet: int
+    values: dict[str, str] = Field(min_length=1, max_length=800)
+    before: dict[str, str]
+    source: Literal["manual", "ai"] = "manual"
+
+
+@app.patch("/api/docs/{did}")
+def edit(did: str, body: Patch, u=Depends(current), db=Depends(db_for)):
+    with db.tx(True) as t:
+        d = entry(t, did, u, True, True)
+        s = page(d, body.sheet)
+        old = d["entries"].setdefault(str(body.sheet), {})
+        keys = set(body.values)
+        if keys - set(s["fields"]) or keys != set(body.before):
+            error(422, "Chỉ có thể ghi vào các trường trống của mẫu gốc.")
+        conflicts = [
+            k for k in keys if old.get(k, "") not in (body.before[k], body.values[k])
+        ]
+        if conflicts:
+            return JSONResponse(
+                {
+                    "detail": "Người khác vừa sửa cùng ô. Kiểm tra trước khi lưu lại.",
+                    "conflicts": conflicts,
+                    "latest": {k: old.get(k, "") for k in conflicts},
+                },
+                409,
+            )
+        delta = {}
+        for k, val in body.values.items():
+            if len(val) > 2000 or re.search(
+                r"[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]", val
+            ):
+                error(422, "Giá trị không hợp lệ hoặc dài hơn 2.000 ký tự.")
+            if val == old.get(k, ""):
+                continue
+            delta[k] = [old.get(k, ""), val]
+            if val:
+                old[k] = val
+            else:
+                old.pop(k, None)
+        if not delta:
+            return {"rev": d["rev"]}
+        return save(
+            t,
+            d,
+            u,
+            "Duyệt kết quả AI" if body.source == "ai" else "Sửa dữ liệu",
+            {"sheet": body.sheet, "cells": delta},
+        )
+
+
+@app.get("/api/docs/{did}/history")
+def history(did: str, u=Depends(current), db=Depends(db_for)):
+    with db.tx() as t:
+        entry(t, did, u, metadata=True)
+        rows = t.all(
+            """SELECT h.action,h.created,h.rev,h.changes,p.name FROM history h JOIN people p ON h.actor=p.id
+                      WHERE doc=? ORDER BY rev DESC LIMIT 60""",
+            (did,),
+        )
+        for r in rows:
+            r["changes"] = json.loads(r["changes"])
+        return rows
+
+
+@app.get("/api/docs/{did}/members")
+def members(did: str, u=Depends(current), db=Depends(db_for)):
+    with db.tx() as t:
+        d = entry(t, did, u, metadata=True)
+        owner(d)
+        return t.all(
+            """SELECT p.id,p.name,p.account,g.permission FROM people p
+             LEFT JOIN grants_doc g ON g.doc=? AND g.uid=p.id
+             WHERE p.enabled=1 AND p.id<>? AND p.role<>'admin' ORDER BY p.name""",
+            (did, d["owner"]),
+        )
+
+
+class Access(Model):
+    person: str
+    permission: Literal["view", "edit", "none"]
+
+
+@app.post("/api/docs/{did}/members")
+def share(did: str, body: Access, u=Depends(current), db=Depends(db_for)):
+    with db.tx(True) as t:
+        d = entry(t, did, u, lock=True)
+        owner(d)
+        person = t.one(
+            "SELECT name FROM people WHERE id=? AND role='member' AND enabled=1",
+            (body.person,),
+        )
+        if not person or body.person == d["owner"]:
+            error(404, "Thành viên không hợp lệ.")
+        t.run("DELETE FROM grants_doc WHERE doc=? AND uid=?", (did, body.person))
+        if body.permission != "none":
+            t.run(
+                "INSERT INTO grants_doc VALUES(?,?,?)",
+                (did, body.person, body.permission),
+            )
+        msg = {"edit": "Cho phép sửa", "view": "Cho phép xem", "none": "Thu hồi quyền"}[
+            body.permission
+        ]
+        return save(t, d, u, msg + " · " + person["name"])
+
+
+class Status(Model):
+    closed: bool
+    rev: int
+
+
+@app.post("/api/docs/{did}/status")
+def status(did: str, body: Status, u=Depends(current), db=Depends(db_for)):
+    with db.tx(True) as t:
+        d = entry(t, did, u, lock=True)
+        owner(d)
+        if d["rev"] != body.rev:
+            error(409, "Biên bản vừa thay đổi. Hãy tải lại.")
+        d["closed"] = int(body.closed)
+        return save(t, d, u, "Chốt biên bản" if body.closed else "Mở lại biên bản")
+
+
+class Box(Model):
+    key: str = ""
+    label: str = Field(min_length=1, max_length=100)
+    rect: tuple[int, int, int, int]
+
+
+class Positions(Model):
+    sheet: int
+    rev: int
+    boxes: list[Box] = Field(max_length=250)
+
+
+@app.post("/api/docs/{did}/positions")
+def positions(did: str, body: Positions, u=Depends(current), db=Depends(db_for)):
+    with db.tx(True) as t:
+        d = entry(t, did, u, True, True)
+        owner(d)
+        s = page(d, body.sheet)
+        if s["path"] != "pdf":
+            error(422, "Chỉ áp dụng cho mẫu PDF.")
+        if body.rev != d["rev"]:
+            error(409, "Mẫu đã thay đổi. Mở lại để cập nhật.")
+        boxes, hints = {}, {}
+        for b in body.boxes:
+            x, y, w, h = b.rect
+            if (
+                min(x, y) < 0
+                or w < 8
+                or h < 5
+                or x + w > 1000
+                or y + h > 1000
+                or not b.label.strip()
+            ):
+                error(422, "Vị trí hoặc tên ô chưa hợp lệ.")
+            k = b.key or "F" + uid()[:7].upper()
+            if k in boxes or (b.key and k not in s["fields"]):
+                error(422, "Mã ô không hợp lệ.")
+            boxes[k] = b.rect
+            hints[k] = b.label.strip()
+        if set(d["entries"].get(str(body.sheet), {})) - set(boxes):
+            error(
+                409, "Không thể xóa vị trí đang chứa dữ liệu. Hãy xóa nội dung ô trước."
+            )
+        s.update(fields=list(boxes), boxes=boxes, hints=hints)
+        return save(t, d, u, "Đặt vị trí điền trên PDF")
+
+
+@app.get("/api/docs/{did}/page/{index}")
+def preview(did: str, index: int, u=Depends(current), db=Depends(db_for)):
+    with db.tx() as t:
+        d = entry(t, did, u, original=True)
+    if page(d, index)["path"] != "pdf":
+        error(422, "Không phải PDF.")
+    return Response(pdf_forms.preview(d["original"], index), media_type="image/jpeg")
+
+
+def quota(db, u):
+    auth.limit(db, "ai_person" + u["id"], 25, 3600)
+    auth.limit(db, "ai_team", int(os.getenv("AI_DAILY_LIMIT", "150")), 86400)
+
+
+@app.post("/api/docs/{did}/detect/{index}")
+def detect(did: str, index: int, u=Depends(current), db=Depends(db_for)):
+    with db.tx() as t:
+        d = entry(t, did, u, True, original=True)
+    owner(d)
+    if page(d, index)["path"] != "pdf":
+        error(422, "Không phải PDF.")
+    quota(db, u)
+    with vision.GATE:
+        return vision.detect(pdf_forms.preview(d["original"], index))
+
+
+@app.post("/api/docs/{did}/scan")
+def scan(
+    did: str,
+    sheet: int = Form(0),
+    angle: int = Form(0),
+    instruction: str = Form("", max_length=400),
+    file: UploadFile = File(...),
+    u=Depends(current),
+    db=Depends(db_for),
+):
+    with db.tx() as t:
+        d = entry(t, did, u, True)
+    s = page(d, sheet)
+    if angle not in (0, 90, 180, 270):
+        error(422, "Góc xoay không hợp lệ.")
+    quota(db, u)
+    with vision.GATE:
+        result = vision.suggest(
+            s,
+            d["entries"].get(str(sheet), {}),
+            upload(file),
+            file.filename.lower(),
+            angle,
+            instruction,
+        )
+    with db.tx() as t:
+        entry(t, did, u, True, metadata=True)
+    return result
+
+
+@app.get("/api/docs/{did}/download")
+def download(did: str, original: bool = False, u=Depends(current), db=Depends(db_for)):
+    with db.tx() as t:
+        d = entry(t, did, u, original=True)
+    ext = d["filename"].split(".")[-1].lower()
+    mime = {
+        "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "pdf": "application/pdf",
+    }[ext]
+    name = (
+        re.sub(r'[\\/:*?"<>|\x00-\x1f]', "_", d["title"])
+        + ("-mau" if original else "")
+        + "."
+        + ext
+    )
+    content = d["original"]
+    if not original:
+        fn = pdf_forms.render_pdf if ext == "pdf" else forms.render
+        content = fn(content, d["layout"], d["entries"])
+    return Response(
+        content,
+        media_type=mime,
+        headers={
+            "Content-Disposition": "attachment; filename*=UTF-8''"
+            + quote(name, safe="")
+        },
+    )
+
+
+dist = forms.ROOT.parent / "web" / "dist"
+if dist.exists():
+    app.mount("/", StaticFiles(directory=dist, html=True), name="app")
