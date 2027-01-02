@@ -52,192 +52,395 @@ async function reduce(file: File) {
     return file;
   }
 }
-export default function Scan({ path, index, s, close, save }: Props) {
-  const [verify, toggle] = useState(!!s.fixed.A1?.includes("VRV/VRF")),
-    [fromCam, isCamera] = useState(false);
-  const [file, set] = useState<File>(),
-    [url, preview] = useState(""),
-    [angle, rotate] = useState(0),
-    [note, explain] = useState(""),
-    [list, change] = useState<Suggestion[]>([]),
-    [instruction, ask] = useState("");
-  const { busy, err, run, setErr } = useJob(),
-    [stage, setStage] = useState(""),
-    [zoom, enlarge] = useState(false);
-  const [aligning, align] = useState(false),
-    [notice, report] = useState(""),
-    [event, identify] = useState(""),
-    [compare, compareAll] = useState(true);
-  const [confirming, confirmSave] = useState("");
-  useEffect(() => confirmSave(""), [list]);
-  const camera = useRef<HTMLInputElement>(null),
-    pick = useRef<HTMLInputElement>(null);
+
+type Item = {
+  file: File;
+  camera: boolean;
+  angle: number;
+  notice: string;
+  list: Suggestion[];
+  event?: string;
+  note?: string;
+  error?: string;
+  done?: boolean;
+};
+function Thumbnail({ item }: { item: Item }) {
+  const ref = useRef<HTMLImageElement>(null);
   useEffect(() => {
-    if (!file) return;
-    const newUrl = URL.createObjectURL(file);
-    preview(newUrl);
-    return () => URL.revokeObjectURL(newUrl);
-  }, [file]);
-  async function load(f?: File) {
-    if (!f || busy || aligning) return;
-    set(f);
-    rotate(0);
-    change([]);
-    explain("");
+    if (!ref.current) return;
+    const u = URL.createObjectURL(item.file);
+    ref.current.src = u;
+    return () => URL.revokeObjectURL(u);
+  }, [item.file]);
+  return item.file.type.startsWith("image/") ? (
+    <img
+      ref={ref}
+      style={{ transform: "rotate(" + item.angle + "deg)" }}
+      alt=""
+    />
+  ) : (
+    <FileUp />
+  );
+}
+export default function Scan({ path, index, s, close, save }: Props) {
+  const [queue, setQueue] = useState<Item[]>([]),
+    [pos, select] = useState(0),
+    [verify, toggle] = useState(!!s.fixed.A1?.includes("VRV/VRF")),
+    [append, mode] = useState(!!s.table),
+    [instruction, ask] = useState(""),
+    [stage, setStage] = useState(""),
+    [zoom, enlarge] = useState(false),
+    [confirming, confirmSave] = useState(""),
+    [quit, askQuit] = useState(false);
+  const { busy, err, run, setErr } = useJob();
+  const camera = useRef<HTMLInputElement>(null),
+    pick = useRef<HTMLInputElement>(null),
+    top = useRef<HTMLDivElement>(null),
+    cancel = useRef(false);
+  const item = queue[pos],
+    file = item?.file,
+    list = item?.list || [],
+    event = item?.event || "";
+  const pending = queue.filter((x) => !x.done && !x.event).length;
+  const frozen = queue.some((x) => x.event);
+  const count = list.filter((x) => x.selected && x.value.trim()).length;
+  const rows = new Set(
+    list
+      .filter(
+        (x) =>
+          x.selected &&
+          x.value.trim() &&
+          Number(x.key.match(/\d+$/)?.[0]) >= (s.table?.start || 1),
+      )
+      .map((x) => x.key.match(/\d+$/)?.[0]),
+  );
+  function patch(i: number, change: Partial<Item>) {
+    setQueue((prev) => prev.map((x, j) => (i === j ? { ...x, ...change } : x)));
+  }
+  function change(list: Suggestion[]) {
+    patch(pos, { list });
+    confirmSave("");
+  }
+  function update(i: number, p: Partial<Suggestion>) {
+    change(list.map((x, j) => (i === j ? { ...x, ...p } : x)));
+  }
+  function jump(i: number) {
+    select(i);
+    confirmSave("");
     setErr("");
     enlarge(false);
-    report("");
-    identify("");
-    if (f.type.startsWith("image/")) {
-      align(true);
-      try {
-        const form = new FormData();
-        form.set("file", await reduce(f));
-        const res = await api(path + "/orientation", form);
-        rotate(res.angle);
-        report(
-          res.certain
-            ? res.angle
-              ? "Đã tự xoay " + res.angle + "° theo chiều chữ."
-              : "Ảnh đang đúng chiều."
-            : "Chưa rõ chiều chữ. Hãy kiểm tra ảnh trước khi đọc.",
-        );
-      } catch {
-        report("Chưa tự xoay được. Hãy kiểm tra chiều ảnh.");
-      } finally {
-        align(false);
-      }
-    }
+    askQuit(false);
+    top.current?.closest(".body")?.scrollTo({ top: 0 });
   }
-  function scan() {
-    if (!file) return;
-    change([]);
-    explain("");
-    setStage("Đang đối chiếu với mẫu…");
+  useEffect(() => {
+    cancel.current = false;
+    return () => {
+      cancel.current = true;
+    };
+  }, []);
+
+  function add(files: File[], cam: boolean) {
+    if (busy || !files.length) return;
+    if (queue.length + files.length > 10) {
+      setErr("Chọn tối đa 10 tệp mỗi đợt. Hãy chia thành các đợt nhỏ hơn.");
+      return;
+    }
+    const fresh: Item[] = files.map((file) => ({
+      file,
+      camera: cam,
+      angle: 0,
+      notice: "",
+      list: [],
+    }));
+    const start = queue.length;
+    setQueue([...queue, ...fresh]);
+    jump(start);
     run(async () => {
-      const f = new FormData();
-      f.set("file", await reduce(file));
-      f.set("sheet", String(index));
-      f.set("camera", String(fromCam));
-      f.set("compare", String(compare));
-      f.set("verify", String(verify));
-      f.set("angle", String(angle));
-      f.set("instruction", instruction);
-      const result = await api(path + "/scan", f);
-      explain(
-        result.note ||
-          (!result.cells.length
-            ? "Chưa tìm thấy giá trị khớp với ô trống. Thử ảnh rõ hơn."
-            : ""),
-      );
-      identify(result.event);
-      const rows: Suggestion[] = [
-        ...result.cells,
-        ...(result.missing || []).map((key: string) => ({
-          key,
-          value: "",
-          confidence: "low",
-          missing: true,
-          reason: "AI chưa đọc được. Điền tay nếu có số liệu.",
-        })),
-      ];
-      change(
-        rows
-          .map((c) => ({
-            ...c,
-            prior: result.before?.[c.key] || "",
-            selected:
-              !result.before?.[c.key] &&
-              c.confidence !== "low" &&
-              !!c.value.trim(),
-          }))
-          .sort((a, b) => {
-            const cell = (x: string) => Number(x.match(/\d+$/)?.[0] || 0);
-            return cell(a.key) - cell(b.key) || a.key.localeCompare(b.key);
-          }),
-      );
+      for (let i = 0; i < fresh.length && !cancel.current; i++) {
+        const f = fresh[i].file;
+        if (!f.type.startsWith("image/")) continue;
+        setStage(
+          "Xác định chiều ảnh " +
+            (start + i + 1) +
+            " / " +
+            (start + fresh.length),
+        );
+        try {
+          const form = new FormData(),
+            reduced = await reduce(f);
+          form.set("file", reduced);
+          const res = await api(path + "/orientation", form);
+          patch(start + i, {
+            file: reduced,
+            angle: res.angle,
+            notice: res.certain
+              ? res.angle
+                ? "Đã tự xoay " + res.angle + "° theo chiều chữ."
+                : "Ảnh đang đúng chiều."
+              : "Kiểm tra chiều ảnh trước khi đọc.",
+          });
+        } catch {
+          patch(start + i, { notice: "Chưa tự xoay được. Hãy kiểm tra ảnh." });
+        }
+      }
     });
   }
-  const count = list.filter((c) => c.selected && c.value.trim()).length;
-  function update(i: number, patch: Partial<Suggestion>) {
-    change(list.map((c, j) => (j === i ? { ...c, ...patch } : c)));
+  function remove() {
+    if (busy) return;
+    setQueue(queue.filter((_, i) => i !== pos));
+    jump(Math.max(0, Math.min(pos, queue.length - 2)));
+  }
+  function move(step: number) {
+    const items = [...queue];
+    const j = pos + step;
+    [items[pos], items[j]] = [items[j], items[pos]];
+    setQueue(items);
+    jump(j);
+  }
+  function scan(again = false) {
+    run(async () => {
+      const ids = queue
+        .map((_, i) => i)
+        .filter((i) => (again ? i === pos : !queue[i].done && !queue[i].event));
+      if (!ids.length) return;
+      jump(ids[0]);
+      for (let j = 0; j < ids.length && !cancel.current; j++) {
+        const i = ids[j],
+          entry = queue[i];
+        setStage(
+          "Đang đọc " +
+            (j + 1) +
+            " / " +
+            ids.length +
+            " · " +
+            (entry.file.type.startsWith("image/") ? "Ảnh " : "Tệp ") +
+            (i + 1),
+        );
+        try {
+          const f = new FormData();
+          f.set("file", entry.file);
+          f.set("sheet", String(index));
+          f.set("camera", String(entry.camera));
+          f.set("compare", "true");
+          f.set("append", String(append));
+          f.set("verify", String(verify));
+          f.set("angle", String(entry.angle));
+          f.set("instruction", instruction);
+          const result = await api(path + "/scan", f);
+          const items: Suggestion[] = [
+            ...result.cells,
+            ...(result.missing || []).map((key: string) => ({
+              key,
+              value: "",
+              confidence: "low",
+              missing: true,
+              reason: "AI chưa đọc được. Hãy bổ sung nếu có.",
+            })),
+          ];
+          const number = (key: string) => Number(key.match(/\d+$/)?.[0] || 0);
+          const suggestions = items
+            .map((x) => ({
+              ...x,
+              prior: result.before?.[x.key] || "",
+              selected:
+                !result.before?.[x.key] &&
+                x.confidence !== "low" &&
+                !!x.value.trim() &&
+                (!append || !i || number(x.key) >= s.table!.start),
+            }))
+            .sort(
+              (a, b) =>
+                number(a.key) - number(b.key) || a.key.localeCompare(b.key),
+            );
+          patch(i, {
+            event: result.event,
+            list: suggestions,
+            error: "",
+            note:
+              result.note ||
+              (!items.length ? "Chưa tìm thấy dữ liệu phù hợp." : ""),
+          });
+        } catch (e: any) {
+          patch(i, { error: e.message || "Không đọc được tệp." });
+          if (e.status === 429 || e.status === 403) break;
+        }
+      }
+    });
+  }
+  function finish() {
+    if (quit || !queue.some((x) => !x.done)) {
+      cancel.current = true;
+      close();
+    } else {
+      askQuit(true);
+      top.current?.closest(".body")?.scrollTo({ top: 0 });
+    }
+  }
+  function next() {
+    patch(pos, { done: true });
+    const pending = queue.findIndex((x, i) => i !== pos && !x.done);
+    if (pending === -1) close();
+    else jump(pending);
   }
   return (
-    <Modal title="Đọc và điền bằng AI" close={close} wide>
+    <Modal title="Đọc và điền bằng AI" close={finish} wide>
+      <div ref={top} className="stack batch">
+        {quit && (
+          <div className="panel pad stack">
+            <b>Đóng và bỏ các tệp chưa lưu?</b>
+            <small>Các dòng đã lưu vẫn còn trong biên bản.</small>
+            <div className="row">
+              <button onClick={() => askQuit(false)}>Tiếp tục</button>
+              <button onClick={finish}>Đóng đợt này</button>
+            </div>
+          </div>
+        )}
+        {s.table && (
+          <div className="switch32">
+            <button
+              className={append ? "on" : ""}
+              disabled={busy || frozen}
+              onClick={() => mode(true)}
+            >
+              Nối tiếp
+            </button>
+            <button
+              className={!append ? "on" : ""}
+              disabled={busy || frozen}
+              onClick={() => mode(false)}
+            >
+              Đối chiếu và sửa
+            </button>
+          </div>
+        )}
+        <small>
+          {append
+            ? "Thêm từ dòng " +
+              s.table?.next +
+              " trên trang này. Tự mở rộng bảng khi hết dòng."
+            : "Đọc theo ô trên mẫu. Kiểm tra từng ảnh để tránh thay nhầm dữ liệu cũ."}
+        </small>
+        <div className="row batchbuttons">
+          <button disabled={busy} onClick={() => camera.current?.click()}>
+            <Camera />
+            Chụp ảnh
+          </button>
+          <button disabled={busy} onClick={() => pick.current?.click()}>
+            <ImagePlus />
+            Chọn nhiều ảnh
+          </button>
+          <input
+            ref={camera}
+            hidden
+            type="file"
+            accept="image/*"
+            capture="environment"
+            onChange={(e) => {
+              add(Array.from(e.target.files || []), true);
+              e.target.value = "";
+            }}
+          />
+          <input
+            ref={pick}
+            hidden
+            multiple
+            type="file"
+            accept="image/*,.pdf,.xlsx,.docx"
+            onChange={(e) => {
+              add(Array.from(e.target.files || []), false);
+              e.target.value = "";
+            }}
+          />
+        </div>
+        {!!queue.length && (
+          <>
+            <div className="apart">
+              <b>
+                Tệp {pos + 1} / {queue.length}
+              </b>
+              <small>{queue.filter((x) => x.done).length} đã lưu</small>
+            </div>
+            <div className="film">
+              {queue.map((x, i) => (
+                <button
+                  key={i}
+                  aria-label={"Tệp " + (i + 1)}
+                  aria-pressed={i === pos}
+                  className={x.done ? "done" : x.error ? "error" : ""}
+                  disabled={busy}
+                  onClick={() => jump(i)}
+                >
+                  <Thumbnail item={x} />
+                  <span>{x.done ? "✓" : x.error ? "!" : i + 1}</span>
+                  <small>
+                    {x.done
+                      ? "Đã lưu"
+                      : x.error
+                        ? "Lỗi"
+                        : x.event
+                          ? x.list.length + " ô"
+                          : "Chờ đọc"}
+                  </small>
+                </button>
+              ))}
+            </div>
+            {!busy && !item.done && (
+              <div className="apart">
+                <div className="row">
+                  {!frozen && queue.length > 1 && (
+                    <>
+                      <button disabled={pos === 0} onClick={() => move(-1)}>
+                        ← Trước
+                      </button>
+                      <button
+                        disabled={pos === queue.length - 1}
+                        onClick={() => move(1)}
+                      >
+                        Sau →
+                      </button>
+                    </>
+                  )}
+                </div>
+                <button className="plain" onClick={remove}>
+                  Bỏ tệp này
+                </button>
+              </div>
+            )}
+          </>
+        )}
+        {busy && <Busy text={stage} />}
+        <Warn text={err || item?.error || ""} />
+      </div>
       <div className="split scan">
         <section className="stack">
-          <div className="row wrap">
-            <button
-              disabled={busy || aligning}
-              onClick={() => camera.current?.click()}
-            >
-              <Camera />
-              Chụp ảnh
-            </button>
-            <button
-              disabled={busy || aligning}
-              onClick={() => pick.current?.click()}
-            >
-              <FileUp />
-              Chọn tệp
-            </button>
-            <input
-              ref={camera}
-              hidden
-              type="file"
-              accept="image/*"
-              capture="environment"
-              onChange={(e) => {
-                if (e.target.files?.[0]) isCamera(e.target === camera.current);
-                load(e.target.files?.[0]);
-                e.target.value = "";
-              }}
-            />
-            <input
-              ref={pick}
-              hidden
-              type="file"
-              accept="image/*,.pdf,.xlsx,.docx"
-              onChange={(e) => {
-                if (e.target.files?.[0]) isCamera(e.target === camera.current);
-                load(e.target.files?.[0]);
-                e.target.value = "";
-              }}
-            />
-          </div>
           {!file ? (
-            <button
-              className="drop big"
-              disabled={aligning || busy}
-              onClick={() => pick.current?.click()}
-            >
+            <button className="drop big" onClick={() => pick.current?.click()}>
               <ImagePlus size={38} />
-              <b>Chọn ghi chép cần đọc</b>
-              <small>Ảnh, PDF, Word hoặc Excel · tối đa 12 MB</small>
+              <b>Thêm ảnh hoặc tài liệu</b>
+              <small>Tối đa 10 tệp · 12 MB mỗi tệp</small>
             </button>
           ) : file.type.startsWith("image/") ? (
             <>
-              {aligning ? (
-                <Busy text="Đang tìm chiều chữ…" />
-              ) : (
-                <small>{notice}</small>
-              )}
               <div
                 className={"photo " + (zoom ? "zoom" : "")}
                 onClick={() => enlarge(!zoom)}
               >
-                <Upright url={url} angle={angle} />
+                <Upright file={file} angle={item.angle} />
               </div>
               <div className="apart">
-                <small>Chạm ảnh để {zoom ? "thu nhỏ" : "phóng to"}</small>
+                <small>{item.notice} Chạm để phóng to.</small>
                 <button
+                  disabled={busy || item.done}
                   onClick={() => {
-                    rotate((angle + 90) % 360);
-                    report("");
-                    change([]);
-                    explain("");
+                    patch(pos, {
+                      angle: (item.angle + 90) % 360,
+                      list: [],
+                      event: undefined,
+                      notice: "",
+                      note: "",
+                    });
+                    confirmSave("");
                   }}
-                  disabled={busy || aligning}
                 >
                   <RotateCw />
                   Xoay ảnh
@@ -247,219 +450,243 @@ export default function Scan({ path, index, s, close, save }: Props) {
           ) : (
             <div className="panel pad">
               <b>{file.name}</b>
-              <a className="link" href={url} target="_blank" rel="noopener">
-                Mở tệp đối chiếu
-              </a>
             </div>
           )}
-          <label>
-            Gợi ý cho AI (nếu cần)
-            <textarea
-              rows={2}
-              maxLength={400}
-              value={instruction}
-              onChange={(e) => ask(e.target.value)}
-              placeholder="Ví dụ: Điền kết quả lần 2, bắt đầu từ hàng 9."
-            />
-          </label>
-          <label className="row">
-            <input
-              type="checkbox"
-              checked={verify}
-              onChange={(e) => {
-                toggle(e.target.checked);
-                change([]);
-              }}
-            />
-            Đọc hai lần để so sánh (2 lượt Gemini)
-          </label>
-          <label className="row">
-            <input
-              type="checkbox"
-              checked={compare}
-              disabled={busy}
-              onChange={(e) => {
-                compareAll(e.target.checked);
-                change([]);
-              }}
-            />
-            Đối chiếu cả ô đã điền, giữ nguyên nếu chưa chọn sửa
-          </label>
-          <small>
-            Ảnh được gửi đến máy chủ để xác định chiều chữ khi chọn. Khi bấm
-            đọc, app gửi tệp nguồn và thông tin các ô mẫu tới Gemini. Hệ thống
-            ghi tài khoản, thời điểm và kết quả lượt đọc. Quản trị viên xem được
-            bản ảnh đối chiếu, đề xuất và các ô đã lưu.
-          </small>
-          <button
-            disabled={busy || aligning || !file}
-            className="primary"
-            onClick={scan}
-          >
-            <ScanLine />
-            {list.length ? "Đọc lại" : "Đọc bằng Gemini"}
-          </button>
+          {(!event || pending > 0) && (
+            <>
+              <details>
+                <summary>Tuỳ chọn nhận diện</summary>
+                <label>
+                  Gợi ý cho AI
+                  <textarea
+                    maxLength={400}
+                    disabled={busy}
+                    value={instruction}
+                    onChange={(e) => ask(e.target.value)}
+                  />
+                </label>
+                <label className="row">
+                  <input
+                    type="checkbox"
+                    checked={verify}
+                    disabled={busy}
+                    onChange={(e) => toggle(e.target.checked)}
+                  />
+                  Đọc hai lần để đối chiếu
+                </label>
+              </details>
+              <small>
+                Máy chủ tự xoay ảnh khi chọn. Bấm đọc sẽ gửi {pending} tệp tới
+                Gemini ({pending * (verify ? 2 : 1)} lượt). Quản trị viên có thể
+                xem lại ảnh và kết quả.
+              </small>
+              <button
+                disabled={busy || !pending}
+                className="primary"
+                onClick={() => scan()}
+              >
+                <ScanLine />
+                {pending > 1
+                  ? "Đọc " + pending + " tệp bằng Gemini"
+                  : "Đọc bằng Gemini"}
+              </button>
+            </>
+          )}
+          {event && !item.done && (
+            <button disabled={busy} onClick={() => scan(true)}>
+              Đọc lại tệp này
+            </button>
+          )}
         </section>
         <section className="stack">
-          <div>
-            <b>Đề xuất cho {s.name}</b>
-            <small>
-              Ô vàng cần kiểm tra. Ô có dữ liệu cũ chỉ thay đổi khi bạn chọn
-              hoặc sửa giá trị.
-            </small>
-          </div>
-          {busy && <Busy text={stage} />}
-          {!list.length && <Warn text={err} />}
-          {note && <p className="tip">{note}</p>}
-          {!list.length && !busy && !note && (
-            <div className="empty">
-              <ScanLine />
-              <b>Chưa có kết quả</b>
-              <small>Chụp thẳng trang, đủ sáng và rõ các tiêu đề cột.</small>
-            </div>
-          )}
-          {!!list.length && (
+          {item?.done ? (
+            <b>Đã lưu vào biên bản.</b>
+          ) : (
             <>
-              <div className="panel pad stack">
-                <b>
-                  {count} ô sẽ ghi ·{" "}
-                  {
-                    list.filter((x) => x.missing && !x.value.trim() && !x.prior)
-                      .length
-                  }{" "}
-                  ô cần bổ sung
-                </b>
-                <small>
-                  {
-                    list.filter(
-                      (x) => x.prior && x.value && x.value !== x.prior,
-                    ).length
-                  }{" "}
-                  ô khác dữ liệu cũ ·{" "}
-                  {
-                    list.filter((x) => !x.selected && !x.prior && x.value)
-                      .length
-                  }{" "}
-                  đề xuất chưa chọn
-                </small>
-                <div className="row wrap">
-                  <button
-                    onClick={() =>
-                      change(
-                        list.map((x) => ({
-                          ...x,
-                          selected: !x.prior && !!x.value.trim(),
-                        })),
-                      )
-                    }
-                  >
-                    Chọn tất cả ô trống có kết quả
-                  </button>
-                  <button
-                    onClick={() =>
-                      change(list.map((x) => ({ ...x, selected: false })))
-                    }
-                  >
-                    Bỏ chọn
-                  </button>
+              {event && (
+                <div>
+                  <b>Đề xuất · Tệp {pos + 1}</b>
+                  <small>
+                    {append
+                      ? "Địa chỉ ô dưới đây theo mẫu gốc. Dữ liệu được nối theo thứ tự bạn lưu."
+                      : "Chỉ chọn ô cũ nếu bạn muốn thay thế."}
+                  </small>
                 </div>
-              </div>
-              <div className="results stack">
-                {list.map((c, i) => (
-                  <div
-                    key={c.key}
-                    className={
-                      "suggest " + (c.confidence !== "high" ? "uncertain" : "")
-                    }
-                  >
-                    <label className="row">
-                      <input
-                        type="checkbox"
-                        checked={c.selected}
-                        onChange={(e) =>
-                          update(i, { selected: e.target.checked })
-                        }
-                      />
-                      {c.key} · {describe(s, c.key)}
-                    </label>
-                    {c.prior && (
+              )}
+              {item?.note && <small>{item.note}</small>}
+              {!file && (
+                <div className="empty">
+                  <ScanLine />
+                  <b>Đọc nhiều ảnh trong một đợt</b>
+                  <small>Sắp xếp ảnh, bấm đọc rồi duyệt từng ảnh để lưu.</small>
+                </div>
+              )}
+
+              {!!list.length && (
+                <>
+                  <div className="panel pad stack">
+                    <b>
+                      {count} ô sẽ ghi ·{" "}
+                      {
+                        list.filter(
+                          (x) => x.missing && !x.value.trim() && !x.prior,
+                        ).length
+                      }{" "}
+                      ô cần bổ sung
+                    </b>
+                    {append && (
                       <small>
-                        Đang có <b>{c.prior}</b> ·{" "}
-                        {c.prior === c.value
-                          ? "Trùng kết quả"
-                          : "Chọn để thay thế"}
+                        {rows.size
+                          ? "Dự kiến dòng " +
+                            s.table!.next +
+                            " đến " +
+                            (s.table!.next + rows.size - 1)
+                          : "Hãy chọn dữ liệu trong ít nhất một dòng."}
                       </small>
                     )}
-                    <input
-                      placeholder="Điền số liệu còn thiếu"
-                      aria-label={"Đề xuất " + c.key}
-                      value={c.value}
-                      maxLength={2000}
-                      onChange={(e) =>
-                        update(i, { value: e.target.value, selected: true })
-                      }
-                    />
-                    {c.confidence !== "high" && (
-                      <small>Cần kiểm tra · {c.reason || "Chưa đọc rõ"}</small>
-                    )}
+                    <small>
+                      {
+                        list.filter(
+                          (x) => x.prior && x.value && x.value !== x.prior,
+                        ).length
+                      }{" "}
+                      ô khác dữ liệu cũ ·{" "}
+                      {
+                        list.filter((x) => !x.selected && !x.prior && x.value)
+                          .length
+                      }{" "}
+                      đề xuất chưa chọn
+                    </small>
+                    <div className="row wrap">
+                      <button
+                        disabled={busy}
+                        onClick={() =>
+                          change(
+                            list.map((x) => ({
+                              ...x,
+                              selected: !x.prior && !!x.value.trim(),
+                            })),
+                          )
+                        }
+                      >
+                        Chọn tất cả ô trống có kết quả
+                      </button>
+                      <button
+                        disabled={busy}
+                        onClick={() =>
+                          change(list.map((x) => ({ ...x, selected: false })))
+                        }
+                      >
+                        Bỏ chọn
+                      </button>
+                    </div>
                   </div>
-                ))}
-              </div>
-              {confirming && <div className="tip">{confirming}</div>}
-              <Warn text={err} />
-              <button
-                className="primary"
-                disabled={busy || !count}
-                onClick={() => {
-                  const skipped = list.filter(
-                    (c) => !c.prior && (!c.selected || !c.value.trim()),
-                  ).length;
-                  const overwrite = list.filter(
-                    (c) =>
-                      c.selected &&
-                      c.prior &&
-                      c.value.trim() &&
-                      c.value !== c.prior,
-                  ).length;
-                  if (
-                    !confirming &&
-                    (skipped ||
-                      overwrite ||
-                      list.some((c) => c.selected && c.confidence !== "high"))
-                  ) {
-                    confirmSave(
-                      "Ghi " +
-                        count +
-                        " ô, trong đó thay " +
-                        overwrite +
-                        " ô cũ. Còn " +
-                        skipped +
-                        " ô trong danh sách chưa điền. Bạn đã đối chiếu các ô màu vàng với ảnh?",
-                    );
-                    return;
-                  }
-                  setStage("Đang lưu…");
-                  run(async () => {
-                    await save(
-                      Object.fromEntries(
-                        list
-                          .filter((c) => c.selected && c.value.trim())
-                          .map((c) => [c.key, c.value]),
-                      ),
-                      Object.fromEntries(
-                        list
-                          .filter((c) => c.selected && c.value.trim())
-                          .map((c) => [c.key, c.prior || ""]),
-                      ),
-                      event,
-                    );
-                    close();
-                  });
-                }}
-              >
-                <Check />
-                {confirming ? "Đã kiểm tra · Lưu" : "Xác nhận điền"} {count} ô
-              </button>
+                  <div className="results stack">
+                    {list.map((c, i) => (
+                      <div
+                        key={c.key}
+                        className={
+                          "suggest " +
+                          (c.confidence !== "high" ? "uncertain" : "")
+                        }
+                      >
+                        <label className="row">
+                          <input
+                            type="checkbox"
+                            disabled={busy}
+                            checked={c.selected}
+                            onChange={(e) =>
+                              update(i, { selected: e.target.checked })
+                            }
+                          />
+                          {c.key} · {describe(s, c.key)}
+                        </label>
+                        {c.prior && (
+                          <small>
+                            Đang có <b>{c.prior}</b> ·{" "}
+                            {c.prior === c.value
+                              ? "Trùng kết quả"
+                              : "Chọn để thay thế"}
+                          </small>
+                        )}
+                        <input
+                          placeholder="Điền số liệu còn thiếu"
+                          aria-label={"Đề xuất " + c.key}
+                          disabled={busy}
+                          value={c.value}
+                          maxLength={2000}
+                          onChange={(e) =>
+                            update(i, { value: e.target.value, selected: true })
+                          }
+                        />
+                        {c.confidence !== "high" && (
+                          <small>
+                            Cần kiểm tra · {c.reason || "Chưa đọc rõ"}
+                          </small>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                  {confirming && <div className="tip">{confirming}</div>}
+                  <Warn text={err} />
+                  <button
+                    className="primary"
+                    disabled={busy || !count || (append && !rows.size)}
+                    onClick={() => {
+                      const skipped = list.filter(
+                        (c) => !c.prior && (!c.selected || !c.value.trim()),
+                      ).length;
+                      const overwrite = list.filter(
+                        (c) =>
+                          c.selected &&
+                          c.prior &&
+                          c.value.trim() &&
+                          c.value !== c.prior,
+                      ).length;
+                      if (
+                        !confirming &&
+                        (skipped ||
+                          overwrite ||
+                          list.some(
+                            (c) => c.selected && c.confidence !== "high",
+                          ))
+                      ) {
+                        confirmSave(
+                          "Ghi " +
+                            count +
+                            " ô, trong đó thay " +
+                            overwrite +
+                            " ô cũ. Còn " +
+                            skipped +
+                            " ô trong danh sách chưa điền. Bạn đã đối chiếu các ô màu vàng với ảnh?",
+                        );
+                        return;
+                      }
+                      setStage("Đang lưu…");
+                      run(async () => {
+                        await save(
+                          Object.fromEntries(
+                            list
+                              .filter((c) => c.selected && c.value.trim())
+                              .map((c) => [c.key, c.value]),
+                          ),
+                          Object.fromEntries(
+                            list
+                              .filter((c) => c.selected && c.value.trim())
+                              .map((c) => [c.key, c.prior || ""]),
+                          ),
+                          event,
+                        );
+                        next();
+                      });
+                    }}
+                  >
+                    <Check />
+                    {confirming ? "Đã kiểm tra · Lưu" : "Xác nhận điền"} {count}{" "}
+                    ô
+                  </button>
+                </>
+              )}
             </>
           )}
         </section>
@@ -468,10 +695,11 @@ export default function Scan({ path, index, s, close, save }: Props) {
   );
 }
 
-function Upright({ url, angle }: { url: string; angle: number }) {
+function Upright({ file, angle }: { file: File; angle: number }) {
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     const image = new Image();
+    const url = URL.createObjectURL(file);
     image.onload = () => {
       const canvas = ref.current;
       if (!canvas) return;
@@ -488,7 +716,8 @@ function Upright({ url, angle }: { url: string; angle: number }) {
     image.src = url;
     return () => {
       image.onload = null;
+      URL.revokeObjectURL(url);
     };
-  }, [url, angle]);
+  }, [file, angle]);
   return <canvas role="img" aria-label="Ảnh đối chiếu" ref={ref} />;
 }

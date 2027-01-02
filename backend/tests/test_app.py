@@ -375,3 +375,75 @@ def test_scan_evidence_permissions_and_revision(clients, monkeypatch):
     assert evidence["applied"]["B3"] == "14,2"
     assert evidence["current"]["B3"] == "14,3"
     assert ok(worker.get(path + "/history"))[1]["changes"]["event"] == scan["event"]
+
+
+@pytest.mark.parametrize("name", list(forms.TEMPLATES))
+def test_append_multiple_images(clients, monkeypatch, name):
+    a = clients[0]
+    path = (
+        "/api/docs/"
+        + ok(a.post("/api/docs", data={"title": "Append", "template": name}))["id"]
+    )
+    meta = ok(a.get(path))
+    area = meta["layout"][0]["table"]
+    start = area["start"]
+    count = area["end"] - start + 1
+    original = a.get(path + "/download?original=true").content
+
+    def read(*args):
+        return {
+            "cells": [
+                dict(
+                    key=f"B{start + i}", value=f"item {i}", confidence="high", reason=""
+                )
+                for i in range(count)
+            ],
+            "note": "",
+        }
+
+    monkeypatch.setattr(vision, "suggest", read)
+
+    def prepare():
+        data = ok(
+            a.post(
+                path + "/scan",
+                data={"append": "true"},
+                files={"file": ("source.jpg", b"test")},
+            )
+        )
+        values = {x["key"]: x["value"] for x in data["cells"]}
+        return dict(
+            values=values,
+            source="ai",
+            sheet=0,
+            event=data["event"],
+            before={k: "" for k in values},
+        )
+
+    requests = [prepare() for _ in range(2)]
+    for i, body in enumerate(requests):
+        receipt = ok(a.patch(path, json=body))
+        assert receipt["destination"] == [
+            start + count * i,
+            start + count * (i + 1) - 1,
+        ]
+        assert a.patch(path, json=body).status_code == 409
+    event = ok(a.get("/api/activity/" + requests[1]["event"]))
+    assert event["applied"]["B" + str(start + count)] == "item 0"
+    assert event["proposal"]["cells"][0]["key"] == "B" + str(start + count)
+    assert a.get(path + "/download?original=true").content == original
+    book = openpyxl.load_workbook(io.BytesIO(a.get(path + "/download").content)).active
+    assert (
+        book["B" + str(start)].value == book["B" + str(start + count)].value == "item 0"
+    )
+    if name == "warehouse_receipt":
+        assert book["F24"].value == "=SUM(F8:F23)"
+        assert "D23" in book["F23"].value
+    if name == "qc_inspection":
+        assert book["A26"].value == "Nhận xét thêm:"
+    doc = ok(a.get(path))
+    extra = ok(a.post(path + "/row", json={"sheet": 0, "rev": doc["rev"]}))
+    assert extra["row"] == start + 2 * count
+    assert (
+        a.post(path + "/row", json={"sheet": 0, "rev": doc["rev"]}).status_code == 409
+    )
