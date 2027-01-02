@@ -15,3 +15,4 @@ Mobile/
 *.p12
 *.pem
 *.key
+backend/boundaries/

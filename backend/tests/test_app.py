@@ -524,7 +524,11 @@ def test_group_time(clients, monkeypatch):
         assert len(files) == 1 and files[0][0] == "image/jpeg"
         assert not vision.Image.open(io.BytesIO(files[0][1])).getexif()
         assert "11.2222" not in prompt and "example_site" not in prompt
-        return {"count": 2, "uncertain": False}
+        return {
+            "count": 2,
+            "uncertain": False,
+            "points": [{"x": 220, "y": 410}, {"x": 600, "y": 420}],
+        }
 
     monkeypatch.setattr(vision, "request_ai", fake)
     meta = {
@@ -542,9 +546,18 @@ def test_group_time(clients, monkeypatch):
         == 422
     )
     draft = ok(b.post(path + "/capture", data=meta, files=sample_photo()))
-    assert draft["ai_count"] == 2
+    assert draft["ai_count"] == 2 and draft["counts"] == [2, 2]
+    assert draft["points"] == [[220, 410], [600, 420]]
     url = path + "/" + draft["id"]
     assert c.get(url + "/photo").status_code == 404
+    assert c.get(url + "/photo?stamp=true").status_code == 404
+    assert a.get(url + "/photo?stamp=true").status_code == 404
+    original = b.get(url + "/photo").content
+    stamped = b.get(url + "/photo?stamp=true")
+    assert stamped.status_code == 200 and stamped.content != original
+    assert stamped.headers["cache-control"] == "private, no-store"
+    assert original == b.get(url + "/photo").content
+    assert not vision.Image.open(io.BytesIO(stamped.content)).getexif()
     assert a.get(url + "/photo").status_code == 404
     assert a.get(path).json()["rows"] == []
     assert c.post(url + "/submit", json=dict(ids=[pid, other])).status_code == 404
@@ -724,3 +737,91 @@ def test_heavy_queue_allows_other_requests():
         assert peak == 2
 
     asyncio.run(check())
+
+
+def test_crew_disagreement():
+    from app.crew import reconcile
+
+    a = {"count": 1, "uncertain": False}
+    b = {"count": 1, "uncertain": False, "points": [dict(x=123, y=345)]}
+    assert reconcile(a, b)["ai_count"] == 1
+    for rejected in [
+        None,
+        {**b, "count": 3},
+        {**b, "uncertain": True},
+        {**b, "points": []},
+        {**b, "points": [{"x": 1234, "y": 1}]},
+    ]:
+        assert reconcile(a, rejected)["ai_count"] is None
+        assert reconcile(a, rejected)["ai_note"]
+
+
+def test_time_and_stamp():
+    from datetime import datetime, timezone
+
+    from app.watermark import lines
+
+    t = int(datetime(2026, 12, 31, 9, 31, 49, tzinfo=timezone.utc).timestamp() * 1000)
+    text = lines(
+        dict(
+            site="Tòa mẫu",
+            city="Thành phố Hà Nội",
+            ward="Xã Gia Lâm",
+            country="Việt Nam",
+            lat=20.99,
+            lng=105.946,
+            accuracy=5.7,
+            created=t,
+        )
+    )
+    assert text[:5] == [
+        "31 Dec 2026 at 16:31:49",
+        "Thành phố Hà Nội",
+        "Xã Gia Lâm",
+        "Việt Nam",
+        "Tòa mẫu",
+    ]
+    assert "±6 m" in text[5]
+
+
+def test_location_boundaries():
+    from app import location
+
+    poly = [
+        [[0, 0], [1, 0], [1, 1], [0, 1], [0, 0]],
+        [[0.1, 0.1], [0.2, 0.1], [0.2, 0.2], [0.1, 0.2], [0.1, 0.1]],
+    ]
+    assert not location.contains(poly, 0.15, 0.15)[0]
+    assert location.contains(poly, 0.5, 0.5)[0]
+    assert location.contains(poly, 0.00001, 0.5)[1] < 2
+    assert not location.lookup(20.99, 105.946, 101)["ward"]
+    if (location.ROOT / "index.json").exists():
+        good = location.lookup(20.99, 105.946, 10)
+        assert good["ward"] == "Xã Gia Lâm" and good["city"] == "Thành phố Hà Nội"
+        assert not location.lookup(0, 0, 2)["country"]
+
+
+def test_startup_recovery(monkeypatch):
+    import asyncio
+    from types import SimpleNamespace
+
+    from app import main
+
+    calls = []
+
+    def db():
+        calls.append(1)
+        if len(calls) == 1:
+            raise RuntimeError()
+        return "ok"
+
+    monkeypatch.setattr(main, "Database", db)
+    state = SimpleNamespace(db=None, startup=None)
+
+    async def run():
+        assert not await main.ready(state)
+        assert state.db is None
+        assert all(await asyncio.gather(*(main.ready(state) for _ in range(100))))
+        assert state.db == "ok" and len(calls) == 2
+
+    asyncio.run(run())

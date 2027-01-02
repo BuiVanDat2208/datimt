@@ -15,9 +15,16 @@ PASSWORD = re.compile(r"/api/(?:login|setup|password|people(?:/[^/]+)?)/?")
 class Capacity:
     def __init__(self):
         self.photo = asyncio.Semaphore(2)
+        self.stamp = asyncio.Semaphore(2)
         self.password = asyncio.Semaphore(3)
 
     def queue(self, req: Request):
+        if (
+            req.method == "GET"
+            and re.fullmatch(r"/api/attendance/[^/]+/photo/?", req.url.path)
+            and "stamp" in req.query_params
+        ):
+            return self.stamp
         if req.method not in ("POST", "PATCH"):
             return None
         if PHOTO.fullmatch(req.url.path):

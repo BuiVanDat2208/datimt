@@ -1,9 +1,11 @@
+import asyncio
 import base64
 import json
 import os
 import re
 import time
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Literal
 from urllib.parse import quote
 
@@ -14,18 +16,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import Field
 from starlette.middleware.gzip import GZipMiddleware
 
-from . import (
-    attachments,
-    auth,
-    continuation,
-    fieldwork,
-    forms,
-    matching,
-    orient,
-    pdf_forms,
-    vision,
-    workspace,
-)
+from . import auth, fieldwork, workspace
 from .auth import Model, admin, current, db_for, error, uid
 from .capacity import Capacity
 from .db import Database
@@ -34,9 +25,39 @@ from .db import Database
 @asynccontextmanager
 async def lifespan(api):
     api.state.capacity = Capacity()
-    api.state.db = Database()
-    yield
-    api.state.db.close()
+    # Serve the public UI while PostgreSQL wakes. Private requests share one startup.
+    api.state.db = None
+    api.state.startup = None
+    if os.getenv("DATABASE_URL") and os.getenv("RENDER"):
+        api.state.startup = asyncio.create_task(asyncio.to_thread(Database))
+    else:
+        api.state.db = Database()
+    try:
+        yield
+    finally:
+        if api.state.startup:
+            try:
+                api.state.db = await api.state.startup
+            except Exception:
+                pass
+        if api.state.db:
+            api.state.db.close()
+
+
+async def ready(state):
+    if state.db is not None:
+        return True
+    if state.startup is None:
+        state.startup = asyncio.create_task(asyncio.to_thread(Database))
+    pending = state.startup
+    try:
+        state.db = await asyncio.shield(pending)
+        return True
+    except Exception:
+        return False
+    finally:
+        if state.startup is pending and pending.done():
+            state.startup = None
 
 
 app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
@@ -57,7 +78,14 @@ async def headers(req: Request, call_next):
         if not size.isdigit() or int(size) > 13 * 1024**2:
             return JSONResponse({"detail": "Yêu cầu quá lớn. Tệp tối đa 12 MB."}, 413)
     req.state.received = timestamp()
-    res = await req.app.state.capacity.dispatch(req, call_next)
+    if req.url.path.startswith("/api/") and not await ready(req.app.state):
+        res = JSONResponse(
+            {"detail": "Đang kết nối lại cơ sở dữ liệu. Vui lòng thử lại."},
+            503,
+            headers={"Retry-After": "2"},
+        )
+    else:
+        res = await req.app.state.capacity.dispatch(req, call_next)
     res.headers.update(
         {
             "X-Frame-Options": "DENY",
@@ -199,11 +227,13 @@ def owner(d):
 
 @app.get("/api/health")
 def health():
-    return {"status": "ok", "version": "3.5"}
+    return {"status": "ok", "version": "3.6"}
 
 
 @app.get("/api/templates")
 def templates(u=Depends(current), db=Depends(db_for)):
+    from . import forms
+
     with db.tx() as t:
         if t.one("SELECT k FROM config WHERE k='template_vrv'"):
             return {"vrv": "Bảo dưỡng dàn lạnh VRV/VRF", **forms.TEMPLATES}
@@ -331,6 +361,8 @@ def photo(event: str, u=Depends(admin), db=Depends(db_for)):
 def orientation(
     did: str, file: UploadFile = File(...), u=Depends(current), db=Depends(db_for)
 ):
+    from . import orient
+
     with db.tx() as t:
         entry(t, did, u, True, metadata=True)
     auth.limit(db, "orientation" + u["id"], 60, 3600)
@@ -351,6 +383,8 @@ def create(
     u=Depends(current),
     db=Depends(db_for),
 ):
+    from . import forms, pdf_forms
+
     auth.limit(db, "create" + u["id"], 35, 3600)
     if not title.strip():
         error(422, "Hãy đặt tên biên bản.")
@@ -414,6 +448,8 @@ def create(
 
 @app.get("/api/docs/{did}")
 def detail(did: str, since: int = 0, u=Depends(current), db=Depends(db_for)):
+    from . import continuation, matching
+
     with db.tx() as t:
         if since:
             meta = entry(t, did, u, metadata=True)
@@ -450,6 +486,8 @@ class AddRow(Model):
 
 @app.post("/api/docs/{did}/row")
 def add_row(did: str, body: AddRow, u=Depends(current), db=Depends(db_for)):
+    from . import continuation
+
     with db.tx(True) as t:
         d = entry(t, did, u, True, True, original=True)
         if d["rev"] != body.rev:
@@ -479,6 +517,8 @@ class Patch(Model):
 
 @app.patch("/api/docs/{did}")
 def edit(did: str, body: Patch, u=Depends(current), db=Depends(db_for)):
+    from . import continuation
+
     with db.tx(True) as t:
         d = entry(t, did, u, True, True, original=bool(body.event))
         s = page(d, body.sheet)
@@ -690,6 +730,8 @@ def positions(did: str, body: Positions, u=Depends(current), db=Depends(db_for))
 
 @app.get("/api/docs/{did}/page/{index}")
 def preview(did: str, index: int, u=Depends(current), db=Depends(db_for)):
+    from . import pdf_forms
+
     with db.tx() as t:
         d = entry(t, did, u, original=True)
     if page(d, index)["path"] != "pdf":
@@ -704,6 +746,8 @@ def quota(db, u):
 
 @app.post("/api/docs/{did}/detect/{index}")
 def detect(did: str, index: int, u=Depends(current), db=Depends(db_for)):
+    from . import pdf_forms, vision
+
     with db.tx() as t:
         d = entry(t, did, u, True, original=True)
     owner(d)
@@ -730,6 +774,8 @@ def scan(
     u=Depends(current),
     db=Depends(db_for),
 ):
+    from . import continuation, forms, matching, orient, vision
+
     with db.tx() as t:
         d = entry(t, did, u, True, original=append)
     s = page(d, sheet)
@@ -847,6 +893,8 @@ def scan(
 
 @app.get("/api/docs/{did}/download")
 def download(did: str, original: bool = False, u=Depends(current), db=Depends(db_for)):
+    from . import attachments, continuation, forms, pdf_forms
+
     with db.tx() as t:
         d = entry(t, did, u, original=True)
         evidence = attachments.entries(t, did) if not original else []
@@ -879,6 +927,6 @@ def download(did: str, original: bool = False, u=Depends(current), db=Depends(db
     )
 
 
-dist = forms.ROOT.parent / "web" / "dist"
+dist = Path(__file__).resolve().parents[2] / "web" / "dist"
 if dist.exists():
     app.mount("/", StaticFiles(directory=dist, html=True), name="app")

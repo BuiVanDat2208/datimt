@@ -22,6 +22,12 @@ type Ticket = {
   site: string;
   author: string;
   ai_count: number | null;
+  city?: string;
+  ward?: string;
+  country?: string;
+  gps_note?: string;
+  counts?: (number | null)[];
+  points?: [number, number][];
   ai_note: string;
   state: string;
   members: Staff[];
@@ -45,7 +51,7 @@ type Fault = {
 const time = (v: number) =>
   new Date(v).toLocaleString("vi-VN", {
     timeZone: "Asia/Ho_Chi_Minh",
-    timeStyle: "short",
+    timeStyle: "medium",
     dateStyle: "short",
   });
 const states: Record<string, string> = {
@@ -55,25 +61,128 @@ const states: Record<string, string> = {
 };
 function locate(): Promise<GeolocationCoordinates> {
   return new Promise((resolve, reject) => {
-    if (!navigator.geolocation) {
-      reject(
-        new Error(
-          "Thiết bị chưa hỗ trợ vị trí. Hãy dùng trình duyệt hoặc cập nhật ứng dụng.",
-        ),
-      );
+    const gps = navigator.geolocation;
+    if (!gps) {
+      reject(Error("Thiết bị chưa hỗ trợ vị trí."));
       return;
     }
-    navigator.geolocation.getCurrentPosition(
-      (p) => resolve(p.coords),
-      () =>
+    let best: GeolocationPosition | undefined;
+    let id: number | undefined,
+      finished = false;
+    const done = () => {
+      if (finished) return;
+      finished = true;
+      clearTimeout(timer);
+      if (id !== undefined) gps.clearWatch(id);
+      if (best && Math.abs(Date.now() - best.timestamp) < 30000)
+        resolve(best.coords);
+      else
         reject(
-          new Error(
-            "Chưa lấy được GPS. Bật vị trí, cho phép ứng dụng truy cập khi dùng và thử lại. Android cần bản 3.4 hoặc Chrome.",
+          Error(
+            "Không lấy được GPS mới. Bật vị trí chính xác, cho phép ứng dụng truy cập rồi thử lại.",
           ),
-        ),
-      { enableHighAccuracy: true, timeout: 18000, maximumAge: 0 },
+        );
+    };
+    const timer = window.setTimeout(done, 12000);
+    id = gps.watchPosition(
+      (pos) => {
+        if (
+          pos.coords.accuracy > 0 &&
+          Math.abs(Date.now() - pos.timestamp) < 30000 &&
+          (!best || pos.coords.accuracy < best.coords.accuracy)
+        )
+          best = pos;
+        if (best && best.coords.accuracy <= 15) done();
+      },
+      (e) => {
+        if (e.code === 1 || e.code === 3) done();
+      },
+      { enableHighAccuracy: true, timeout: 11500, maximumAge: 0 },
     );
   });
+}
+
+function CrewPhoto({ a, preview = false }: { a: Ticket; preview?: boolean }) {
+  const [mode, setMode] = useState(preview ? "stamp" : "original");
+  const [big, zoom] = useState(false);
+  const path = "/api/attendance/" + a.id + "/photo";
+  const [failed, fail] = useState(false);
+  return (
+    <div className="crew36">
+      <div className="modes36" aria-label="Chế độ xem ảnh">
+        {(
+          [
+            ["stamp", "Giờ và vị trí"],
+            ["original", "Ảnh nhóm"],
+            ["points", "Kiểm đếm"],
+          ] as const
+        )
+          .filter(([k]) => k !== "points" || !!a.points?.length)
+          .map(([k, label]) => (
+            <button
+              key={k}
+              aria-pressed={mode === k}
+              onClick={() => {
+                fail(false);
+                setMode(k);
+              }}
+            >
+              {label}
+            </button>
+          ))}
+      </div>
+      <button
+        type="button"
+        className={"frame36" + (big ? " large" : "")}
+        aria-label="Phóng to hoặc thu nhỏ ảnh nhóm"
+        onClick={() => zoom(!big)}
+      >
+        <span className="scene36">
+          <img
+            loading="lazy"
+            key={mode === "stamp" ? "stamp" : "raw"}
+            src={path + (mode === "stamp" ? "?stamp=true" : "")}
+            alt="Ảnh nhóm tại công trình"
+            onLoad={() => fail(false)}
+            onError={() => fail(true)}
+          />
+          {!failed &&
+            mode === "points" &&
+            a.points?.map(([x, y], i) => (
+              <span
+                key={i}
+                className="dot36"
+                style={{ left: x / 10 + "%", top: y / 10 + "%" }}
+              >
+                {i + 1}
+              </span>
+            ))}
+        </span>
+      </button>
+      {failed && (
+        <Warn text="Ảnh chưa tải được. Kiểm tra mạng rồi chọn lại chế độ xem." />
+      )}
+      {mode === "points" && (
+        <small>
+          Các số là vị trí AI gợi ý ở lượt hai. Kiểm tra người bị bỏ sót hoặc
+          đánh dấu trùng.
+        </small>
+      )}
+      {a.counts && (
+        <div className="passes36">
+          <span>
+            Lượt 1 <b>{a.counts[0] ?? "—"}</b>
+          </span>
+          <span>
+            Lượt 2 <b>{a.counts[1] ?? "—"}</b>
+          </span>
+          <b className={a.ai_count === null ? "review36" : ""}>
+            {a.ai_count === null ? "Cần đối chiếu" : "Khớp hai lượt"}
+          </b>
+        </div>
+      )}
+    </div>
+  );
 }
 function Evidence({ src }: { src: string }) {
   const [big, zoom] = useState(false);
@@ -90,11 +199,17 @@ function Evidence({ src }: { src: string }) {
 }
 function Position({ a }: { a: Ticket }) {
   return (
-    <div className="geo">
-      <MapPin />
-      <span>
-        {a.lat.toFixed(6)}, {a.lng.toFixed(6)} · ±{Math.ceil(a.accuracy)} m
-      </span>
+    <div className="place36">
+      {a.city && (
+        <b>{[a.ward, a.city, a.country].filter(Boolean).join(", ")}</b>
+      )}
+      <div className="geo">
+        <MapPin />
+        <span>
+          {a.lat.toFixed(6)}, {a.lng.toFixed(6)} · ±{Math.ceil(a.accuracy)} m
+        </span>
+      </div>
+      {a.gps_note && <small className="review36">{a.gps_note}</small>}
     </div>
   );
 }
@@ -182,15 +297,15 @@ export function Attendance({ admin }: { admin: boolean }) {
     notify("");
     run(async () => {
       message("Đang xác định vị trí…");
-      const coords = await locate();
+      const [coords, photo] = await Promise.all([locate(), reduce(file)]);
       const body = new FormData();
       body.set("site", site.trim());
       body.set("action", action);
       body.set("lat", String(coords.latitude));
       body.set("lng", String(coords.longitude));
       body.set("accuracy", String(coords.accuracy));
-      body.set("file", await reduce(file));
-      message("Đang đếm người trong ảnh…");
+      body.set("file", photo);
+      message("Đang đối chiếu hai lượt đếm…");
       const a = await api("attendance/capture", body);
       open(a);
       choose([]);
@@ -232,7 +347,7 @@ export function Attendance({ admin }: { admin: boolean }) {
             ))}
           </div>
           <label>
-            Công trình
+            Tên tòa nhà hoặc công trình
             <input
               value={site}
               disabled={busy}
@@ -242,9 +357,10 @@ export function Attendance({ admin }: { admin: boolean }) {
             />
           </label>
           <small>
-            Chụp cả nhóm khi mọi người đã đồng ý. Ảnh và vị trí được lưu trên
-            máy chủ. Gemini nhận ảnh đã bỏ siêu dữ liệu để đếm người, không xác
-            định danh tính.
+            Xã, phường và tỉnh, thành được tra từ GPS. Giờ ghi trên ảnh là lúc
+            máy chủ nhận yêu cầu, theo giờ Việt Nam. Chụp cả nhóm khi mọi người
+            đã đồng ý. Ảnh và vị trí được lưu trên máy chủ. Gemini đếm hai lượt
+            trên ảnh đã bỏ siêu dữ liệu, không xác định danh tính.
           </small>
           <input
             hidden
@@ -275,7 +391,7 @@ export function Attendance({ admin }: { admin: boolean }) {
             </b>
             <small>{time(draft.created)}</small>
           </div>
-          <Evidence src={"/api/attendance/" + draft.id + "/photo"} />
+          <CrewPhoto a={draft} preview />
           <Position a={draft} />
           <div className="apart countbar">
             <b>
@@ -396,7 +512,7 @@ export function Attendance({ admin }: { admin: boolean }) {
           <small>
             {time(a.created)} · {a.author} · Giờ Việt Nam
           </small>
-          <Evidence src={"/api/attendance/" + a.id + "/photo"} />
+          <CrewPhoto a={a} />
           <Position a={a} />
           <div className="stack">
             <b>

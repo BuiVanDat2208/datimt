@@ -25,3 +25,5 @@ DerivedData/
 *.pem
 *.key
 .DS_Store
+
+backend/boundaries/
