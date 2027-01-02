@@ -1,3 +1,4 @@
+import { usePageState } from "./pageState";
 import { useEffect, useRef, useState } from "react";
 import {
   Camera,
@@ -658,14 +659,19 @@ export default function Operations({
   scope?: string;
   changed?: () => void;
 }) {
+  const key = "board." + mode + "." + scope;
   const [data, show] = useState<Info>(),
-    [project, filter] = useState(scope),
-    [offset, page] = useState(0),
+    [project, filter] = usePageState(key + ".project", scope),
+    [offset, page] = usePageState(key + ".offset", 0),
     [form, open] = useState(""),
-    [row, inspect] = useState<Row>(),
+    [rowId, inspect] = usePageState<string | undefined>(
+      key + ".ticket",
+      undefined,
+    ),
     [notice, notify] = useState(""),
     [error, warn] = useState("");
   const seq = useRef(0);
+  const row = data?.rows.find((item) => item.id === rowId);
   const stock = mode === "stock",
     lead = me.role !== "member";
   const load = async () => {
@@ -680,6 +686,12 @@ export default function Operations({
           offset,
       );
       if (n === seq.current) {
+        if (offset && !d.rows.length) {
+          page(0);
+          return;
+        }
+        if (rowId && !d.rows.some((r: Row) => r.id === rowId))
+          inspect(undefined);
         show(d);
         warn("");
       }
@@ -773,8 +785,15 @@ export default function Operations({
         </div>
       )}
       {!data && !error && <Busy />}
-      {error && project && (
-        <button onClick={() => filter("")}>Tất cả dự án</button>
+      {error && project && !scope && (
+        <button
+          onClick={() => {
+            filter("");
+            page(0);
+          }}
+        >
+          Tất cả dự án
+        </button>
       )}
       {data && (
         <>
@@ -900,7 +919,11 @@ export default function Operations({
               </div>
             )}
             {data.rows.map((r) => (
-              <button key={r.id} className="item37" onClick={() => inspect(r)}>
+              <button
+                key={r.id}
+                className="item37"
+                onClick={() => inspect(r.id)}
+              >
                 {stock ? <Package /> : <ReceiptText />}
                 <span className="grow">
                   {stock ? r.name : labels[r.kind]}

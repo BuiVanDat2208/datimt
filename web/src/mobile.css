@@ -1,0 +1,304 @@
+/* Reserve the whole touch target plus the home indicator below every page. */
+@media (max-width: 930px), (pointer: coarse) and (max-width: 1180px) {
+  :root {
+    --dock: 68px;
+    --dock-space: calc(var(--dock) + env(safe-area-inset-bottom, 0px));
+    scroll-padding-bottom: calc(var(--dock-space) + 12px);
+  }
+  .top .topin {
+    flex-wrap: nowrap;
+    height: auto;
+    gap: 8px;
+    padding-inline: max(12px, env(safe-area-inset-left))
+      max(12px, env(safe-area-inset-right));
+    min-height: 58px;
+  }
+  .top .topin nav {
+    position: fixed;
+    inset: auto 0 0;
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    z-index: 8;
+    height: var(--dock-space);
+    width: 100%;
+    padding: 6px max(6px, env(safe-area-inset-right))
+      calc(6px + env(safe-area-inset-bottom))
+      max(6px, env(safe-area-inset-left));
+    gap: 2px;
+    background: #fffffff7;
+    border-top: 1px solid #dfe7f3;
+    box-shadow: 0 -5px 20px #1a38680c;
+    -webkit-backdrop-filter: blur(18px);
+    backdrop-filter: blur(18px);
+  }
+  .top .topin nav button,
+  .top .topin nav button:hover {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    min-width: 0;
+    min-height: 44px;
+    height: 100%;
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+    color: #526480;
+    padding: 0;
+    font-size: clamp(10px, 2.83vw, 12px);
+    font-weight: 570;
+    letter-spacing: -0.02em;
+    line-height: 1.18;
+    gap: 5px;
+    border-radius: 16px;
+    -webkit-tap-highlight-color: transparent;
+    white-space: nowrap;
+  }
+  .top .topin nav button svg {
+    display: block;
+    width: 22px;
+    height: 22px;
+    stroke-width: 1.85;
+  }
+  .top .topin nav button.active {
+    color: #1447bc;
+    background: linear-gradient(180deg, #e4edff, #edf4ff);
+    font-weight: 750;
+  }
+  .top .topin nav button.active svg {
+    stroke-width: 2.25;
+    fill: #134ecc13;
+  }
+  .top + main {
+    padding-bottom: calc(var(--dock-space) + 24px);
+    padding-left: max(14px, env(safe-area-inset-left));
+    padding-right: max(14px, env(safe-area-inset-right));
+  }
+  main .notice {
+    bottom: calc(var(--dock-space) + 12px);
+    z-index: 9;
+  }
+  .top .tools38 button.icon,
+  .top .topin .account {
+    min-width: 42px;
+    min-height: 44px;
+  }
+  .top .tools38 {
+    gap: 1px;
+  }
+  .top .topin .account span:nth-child(2) {
+    display: none;
+  }
+  .top .topin .brand {
+    font-size: clamp(16px, 5vw, 23px);
+  }
+  .top .topin .brand img {
+    width: 32px;
+    height: 32px;
+  }
+  .top .topin .tools38 .bell38 em {
+    top: 0;
+    right: 0;
+  }
+  .top .topin .acctmenu {
+    z-index: 9;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .top .topin nav button.active svg {
+      animation: select39 0.24s ease-out;
+    }
+    .top .topin nav button:active {
+      transform: scale(0.96);
+    }
+  }
+}
+@media (max-width: 365px) {
+  .top .topin {
+    gap: 2px;
+    padding-inline: 7px;
+  }
+  .top .topin .brand img {
+    width: 27px;
+    height: 27px;
+    margin-right: 4px;
+  }
+  .top .topin .brand {
+    font-size: 16px;
+  }
+  .top .topin .account,
+  .top .tools38 button.icon {
+    min-width: 38px;
+    padding: 2px;
+  }
+}
+@media (orientation: landscape) and (max-height: 500px) {
+  :root {
+    --dock: 52px;
+  }
+  .top .topin nav {
+    padding-block: 3px calc(3px + env(safe-area-inset-bottom));
+  }
+  .top .topin nav button,
+  .top .topin nav button:hover {
+    gap: 2px;
+    font-size: 11px;
+  }
+  .top .topin nav button svg {
+    width: 19px;
+    height: 19px;
+  }
+}
+.banner39 {
+  display: flex;
+  align-items: center;
+  position: fixed;
+  z-index: 2000;
+  top: calc(9px + env(safe-area-inset-top));
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(434px, calc(100% - 20px));
+  border: 1px solid #e5ecf8;
+  background: #fffffff7;
+  -webkit-backdrop-filter: blur(22px);
+  backdrop-filter: blur(22px);
+  border-radius: 25px;
+  color: #102858;
+  box-shadow:
+    0 14px 40px #12264b29,
+    0 3px 9px #1529560a;
+  overflow: hidden;
+}
+.banner39 button,
+.banner39 button:hover {
+  background: transparent;
+  box-shadow: none;
+  border: none;
+  color: inherit;
+}
+.banner39 button.content39 {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  min-width: 0;
+  gap: 12px;
+  padding: 13px 0 13px 14px;
+  text-align: left;
+  white-space: normal;
+}
+.banner39 img {
+  width: 42px;
+  height: 42px;
+  border-radius: 14px;
+  box-shadow: 0 2px 8px #17377513;
+}
+.banner39 .content39 > span {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 3px;
+}
+.banner39 b {
+  font-size: 14px;
+  line-height: 1.26;
+  color: #102348;
+}
+.banner39 small {
+  font-size: 13px;
+  line-height: 1.35;
+  color: #455572;
+  font-weight: 440;
+}
+.banner39 .meta39 {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: #204cb0;
+  font-size: 11px;
+  font-weight: 700;
+}
+.banner39 time {
+  color: #687896;
+  font-weight: 500;
+}
+.banner39 .dismiss39 {
+  padding: 0;
+  width: 44px;
+  height: 48px;
+  color: #7788a4;
+  min-width: 44px;
+}
+.banner39 .dismiss39 svg {
+  width: 17px;
+}
+@keyframes select39 {
+  from {
+    transform: translateY(3px) scale(0.88);
+  }
+  65% {
+    transform: translateY(-1px) scale(1.04);
+  }
+}
+@keyframes drop39 {
+  from {
+    transform: translate(-50%, -130%);
+    opacity: 0.5;
+  }
+  80% {
+    transform: translate(-50%, 3px);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .banner39 {
+    animation: drop39 0.37s cubic-bezier(0.2, 0.72, 0.24, 1);
+  }
+}
+.place39,
+.place36 {
+  display: grid;
+  gap: 10px;
+  background: #eef4ff;
+  border: 1px solid #d8e6ff;
+  border-radius: 17px;
+  padding: 14px;
+  color: #17356a;
+}
+.place39 small,
+.place39 b {
+  display: block;
+}
+.place39 .row svg {
+  flex: none;
+}
+.place39 button[aria-pressed="true"] {
+  color: white;
+  background: #1e4dbb;
+}
+.place39 button {
+  white-space: normal;
+}
+.clockpage label.inside39 {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+  min-height: 42px;
+  font-size: 14px;
+}
+.inside39 input[type="checkbox"] {
+  width: 20px;
+  height: 20px;
+  min-height: 0;
+  flex: none;
+  accent-color: #174fc1;
+}
+.place36 summary {
+  cursor: pointer;
+  color: #486287;
+  font-size: 13px;
+}
+.check39 {
+  color: #884309;
+  background: #fff1dc;
+  border-radius: 10px;
+  padding: 8px 10px;
+}

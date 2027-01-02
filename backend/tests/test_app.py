@@ -1269,6 +1269,63 @@ def test_journal_2000(ops):
         assert b.get("/api/activity/" + eid + path).status_code == 403
 
 
+def test_indoor_location(ops, monkeypatch):
+    from app import crew, watermark
+
+    a, m, b, c, one, two, p, q = ops
+    monkeypatch.setattr(
+        crew, "count_people", lambda *args: dict(ai_count=1, ai_note="")
+    )
+    loc = "Số 12, phố thử nghiệm, Hà Nội"
+    ok(m.patch("/api/projects/" + one, json=dict(name="Project A37", location=loc)))
+    assert (
+        ok(b.get("/api/attendance/roster?with_projects=true&project=" + one))["address"]
+        == loc
+    )
+
+    def capture(client=b, **params):
+        body = dict(
+            site="Trạm lạnh",
+            action="in",
+            project=one,
+            indoor=True,
+            zone="B2",
+            address="Wrong",
+        )
+        return client.post(
+            "/api/attendance/capture", data={**body, **params}, files=sample_photo()
+        )
+
+    assert capture(c).status_code == 404
+    for values in [
+        dict(project=""),
+        dict(indoor=False),
+        dict(lat=12),
+        dict(zone=""),
+        dict(reference_age=18),
+    ]:
+        assert capture(**values).status_code == 422
+    r = ok(capture())
+    assert r["address"] == loc and r["lat"] is None and r["zone"] == "B2"
+    assert r["needs_location_check"] and "Không có định vị" in watermark.lines(r)[-1]
+    url = "/api/attendance/" + r["id"]
+    assert b.get(url + "/photo?stamp=true").status_code == 200
+    assert b.post(url + "/submit", json=dict(ids=[p])).status_code == 422
+    ok(b.post(url + "/submit", json=dict(ids=[p], confirm_location=True)))
+    assert a.post(url + "/review", json=dict(state="approved")).status_code == 422
+    ok(
+        a.post(
+            url + "/review", json=dict(state="approved", note="Đã kiểm tra với trực ca")
+        )
+    )
+    fix = dict(lat=20.99, lng=105.946, accuracy=8)
+    assert capture(**fix, reference_age=901).status_code == 422
+    old = ok(capture(**fix, reference_age=150))
+    assert old["needs_location_check"] and "tham chiếu" in watermark.lines(old)[-1]
+    assert not ok(capture(**fix))["needs_location_check"]
+    assert ok(capture(lat=20, lng=105, accuracy=145))["needs_location_check"]
+
+
 def test_role_revocation(ops):
     a, m, b, c, one, two, p, q = ops
     ok(a.patch("/api/people/" + p, json=dict(role="manager")))

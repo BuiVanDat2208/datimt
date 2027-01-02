@@ -1,3 +1,4 @@
+import { usePageState } from "./pageState";
 import { ReactNode, useState, useRef, useEffect } from "react";
 import {
   ArrowLeft,
@@ -189,7 +190,7 @@ function EditProject({
             name="location"
             maxLength={180}
             defaultValue={item?.location}
-            placeholder="Tên công trình, xã hoặc phường"
+            placeholder="Số nhà, tên đường, phường, tỉnh hoặc thành phố"
           />
         </label>
         <label>
@@ -281,13 +282,24 @@ function Reports({ pid, lead }: { pid: string; lead: boolean }) {
     [more, next] = useState(false),
     [form, open] = useState(false);
   const { busy, run, err, setErr } = useJob();
+  const [depth, rememberDepth] = usePageState("reports." + pid, 0);
   async function load(n = 0) {
     const res = await api("projects/" + pid + "/reports?offset=" + n);
     set((old) => (n ? [...old, ...res.rows] : res.rows));
     next(res.more);
+    rememberDepth(n);
+    return res.more && res.rows.length > 0;
   }
   useEffect(() => {
-    run(() => load());
+    let active = true;
+    run(async () => {
+      for (let n = 0; active && n <= depth; n += 20) {
+        if (!(await load(n))) break;
+      }
+    });
+    return () => {
+      active = false;
+    };
   }, [pid]);
   return (
     <div className="stack">
@@ -539,13 +551,13 @@ type Props = {
 };
 export default function Projects({ me, docs, clock, assign }: Props) {
   const [list, set] = useState<Project[]>(),
-    [pid, select] = useState(""),
+    [pid, select] = usePageState("projects.id", ""),
     [data, show] = useState<Overview>(),
-    [tab, change] = useState("summary"),
+    [tab, change] = usePageState("projects.tab", "summary"),
     [modal, open] = useState(""),
     [error, warn] = useState(""),
-    [q, search] = useState(""),
-    [attention, only] = useState(false);
+    [q, search] = usePageState("projects.search", ""),
+    [attention, only] = usePageState("projects.attention", false);
   const seq = useRef(0);
   const lead = me.role !== "member",
     p = list?.find((x) => x.id === pid);
@@ -554,7 +566,9 @@ export default function Projects({ me, docs, clock, assign }: Props) {
     try {
       const [all, info] = await Promise.all([
         api("projects"),
-        id ? api("projects/" + id) : Promise.resolve(undefined),
+        id
+          ? api("projects/" + encodeURIComponent(id))
+          : Promise.resolve(undefined),
       ]);
       if (ticket !== seq.current) return;
       set(all);
@@ -563,7 +577,8 @@ export default function Projects({ me, docs, clock, assign }: Props) {
     } catch (e: any) {
       if (ticket === seq.current) {
         warn(message(e));
-        if (e.status === 404) {
+        if (e.status === 404 || e.status === 403) {
+          change("summary");
           select("");
           set(undefined);
           show(undefined);

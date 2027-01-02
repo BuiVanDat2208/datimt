@@ -1,0 +1,48 @@
+name: IMT Management 3.9 mobile release
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/imt-39.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    if: github.repository == 'BuiVanDat2208/datimt' && github.ref == 'refs/heads/main'
+    runs-on: macos-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Compile unsigned iOS device app
+        run: |
+          xcodebuild -project Mobile/iOS/DatIMT.xcodeproj -target DatIMT -configuration Release -sdk iphoneos CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO ARCHS=arm64 CONFIGURATION_BUILD_DIR="$PWD/Payload" build
+          plutil -lint Payload/DatIMT.app/Info.plist
+          lipo Payload/DatIMT.app/DatIMT -verify_arch arm64
+          ditto -c -k --keepParent Payload IMT_Management_3.9_iOS_UNSIGNED.ipa
+          unzip -tq IMT_Management_3.9_iOS_UNSIGNED.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ios-unsigned
+          path: IMT_Management_3.9_iOS_UNSIGNED.ipa
+          if-no-files-found: error
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: ios-unsigned
+      - name: Verify Android and publish both builds
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo 'd0f29b3a5bc37369971ebb70f0a7fcde8b4b236e9623fcab69c16f5ee5ac99a5  releases/3.9/IMT_Management_3.9.apk' | sha256sum -c -
+          git archive --format=zip -o IMT_Management_3.9_iOS_Source.zip HEAD Mobile/iOS
+          gh release create v3.9.0 releases/3.9/IMT_Management_3.9.apk IMT_Management_3.9_iOS_UNSIGNED.ipa IMT_Management_3.9_iOS_Source.zip --target "$GITHUB_SHA" --title "IMT Management 3.9 · Điều hướng di động, thông báo và chấm công tầng hầm" --notes-file releases/3.9/README.md

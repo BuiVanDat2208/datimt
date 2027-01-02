@@ -68,6 +68,13 @@ def shift_projects(t, u):
     return projects(t, u)
 
 
+def project_address(t, project):
+    from .vault import read
+
+    row = t.one("SELECT profile FROM project_info WHERE project=?", (project,))
+    return read("project:" + project, row["profile"])["location"] if row else ""
+
+
 def team(t, u, project):
     from .operations import lead
 
@@ -102,7 +109,13 @@ def roster(
 ):
     with db.tx() as t:
         rows = team(t, u, project)
-        return dict(rows=rows, projects=shift_projects(t, u)) if with_projects else rows
+        if not with_projects:
+            return rows
+        return dict(
+            rows=rows,
+            projects=shift_projects(t, u),
+            address=project_address(t, project) if project else "",
+        )
 
 
 @router.post("/attendance/capture")
@@ -112,15 +125,22 @@ def capture(
     action: Literal["in", "out"] = Form(...),
     site: str = Form(..., max_length=120),
     project: str = Form("", max_length=24),
-    lat: float = Form(..., ge=-90, le=90),
-    lng: float = Form(..., ge=-180, le=180),
-    accuracy: float = Form(..., ge=0, le=100000),
+    lat: float | None = Form(None, ge=-90, le=90),
+    lng: float | None = Form(None, ge=-180, le=180),
+    accuracy: float | None = Form(None, gt=0, le=100000),
+    zone: str = Form("", max_length=90),
+    address: str = Form("", max_length=180),
+    indoor: bool = Form(False),
+    reference_age: int = Form(0, ge=0, le=900),
     u=Depends(current),
     db=Depends(db_for),
 ):
     from .main import quota
 
     project_name = ""
+    registered = ""
+    zone = clean(zone, 90)
+    address = clean(address, 180)
     if project:
         with db.tx() as t:
             project_name = next(
@@ -128,17 +148,44 @@ def capture(
             )
             if not project_name:
                 error(404, "Dự án không được phân công.")
+            registered = project_address(t, project)
     stamp = request.state.received
     site = clean(site, 120)
     if not site:
         error(422, "Nhập tên công trình.")
     auth.limit(db, "clock" + u["id"], 18, 3600)
-    if not (0 < accuracy <= 100000):
-        error(422, "Chưa có độ chính xác GPS. Hãy thử lại.")
+    has_fix = lat is not None and lng is not None and accuracy is not None
+    if not has_fix and any(x is not None for x in (lat, lng, accuracy)):
+        error(422, "Thiếu thông tin định vị.")
+    if reference_age and not has_fix:
+        error(422, "Thiếu điểm tham chiếu.")
+    fallback = not has_fix or reference_age > 0
+    if fallback and not (indoor and project and zone and (registered or address)):
+        error(
+            422,
+            "Chưa có vị trí mới. Chọn dự án, nhập địa chỉ và tầng hoặc khu vực để quản lý xác minh.",
+        )
+    if indoor and not zone:
+        error(422, "Nhập tầng hoặc khu vực đang làm việc.")
     image = jpeg(file, 1920)
     if min(Image.open(io.BytesIO(image)).size) < 100:
         error(422, "Ảnh quá nhỏ. Hãy chụp rõ cả nhóm.")
-    info = location.lookup(lat, lng, accuracy)
+    info = location.lookup(lat, lng, accuracy) if has_fix else {}
+    if fallback:
+        info["gps_note"] = (
+            "Điểm trước khi xuống hầm, không phải vị trí hiện tại."
+            if has_fix
+            else "Không có tín hiệu vị trí. Nhân viên tự khai địa điểm."
+        )
+    elif accuracy > 100:
+        info["gps_note"] = "Sai số lớn. Kiểm tra địa chỉ công trình trước khi duyệt."
+    info.update(
+        zone=zone,
+        address=registered or address,
+        address_source="project" if registered else "staff",
+        reference_age=reference_age,
+        needs_location_check=bool(fallback or accuracy > 100),
+    )
     check = crew.count_people(image, lambda: quota(db, u))
     n, hint = check.pop("ai_count"), check.pop("ai_note")
     info.update(check, project=project, project_name=project_name)
@@ -172,6 +219,7 @@ def capture(
 
 class Members(Model):
     ids: list[str] = Field(min_length=1, max_length=300)
+    confirm_location: bool = False
     note: str = Field(default="", max_length=500)
 
 
@@ -190,7 +238,10 @@ def submit(eid: str, body: Members, u=Depends(current), db=Depends(db_for)):
         details = t.one(
             "SELECT details FROM attendance_context WHERE attendance_id=?", (eid,)
         )
-        project = json.loads(details["details"]).get("project", "") if details else ""
+        context = json.loads(details["details"]) if details else {}
+        if context.get("needs_location_check") and not body.confirm_location:
+            error(422, "Xác nhận vị trí thực tế trước khi gửi.")
+        project = context.get("project", "")
         ids = body.ids
         if not set(ids).issubset({p["id"] for p in team(t, u, project)}):
             error(422, "Hãy chọn nhân viên trong dự án của bạn.")
@@ -239,6 +290,15 @@ def review(eid: str, body: Decision, u=Depends(auth.manager), db=Depends(db_for)
         a = t.one("SELECT actor,state FROM attendance WHERE id=?", (eid,), lock=True)
         if not a or a["state"] != "pending":
             error(409, "Phiếu không còn chờ duyệt.")
+        if body.state == "approved":
+            details = t.one(
+                "SELECT details FROM attendance_context WHERE attendance_id=?", (eid,)
+            )
+            if details and json.loads(details["details"]).get("needs_location_check"):
+                if a["actor"] == u["id"]:
+                    error(403, "Nhờ quản lý khác xác minh vị trí của bạn.")
+                if not note:
+                    error(422, "Ghi cách đã xác minh vị trí trước khi duyệt.")
         t.run(
             "UPDATE attendance SET state=?,reviewer=?,reviewed=?,decision=? WHERE id=?",
             (body.state, u["id"], now(), note, eid),

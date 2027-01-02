@@ -17,7 +17,9 @@ import openpyxl
 from app import auth
 from app.db import Database
 
-N = 100
+N = int(os.environ.get("IMT_TEST_USERS", "50"))
+if N not in (50, 100):
+    raise ValueError("IMT_TEST_USERS must be 50 or 100")
 PASSWORD = secrets.token_urlsafe(24)
 TOKENS = [secrets.token_urlsafe(36) for _ in range(N)]
 
@@ -147,9 +149,23 @@ async def exercise(client):
         )
         assert codes == expected
 
-    for n in [1, 10, 50, N]:
+    for n in sorted({1, 10, 50, N}):
         await batch("home", home, n, {200: n})
     await batch("poll", poll, N, {200: N})
+
+    async def sections(i):
+        route = [
+            "projects",
+            "ops/board?mode=stock",
+            "ops/board?mode=money",
+            "attendance",
+            "notices",
+        ][i % 5]
+        result = await request(i, route)
+        assert result.json() is not None
+        return result.status_code
+
+    await batch("projects-stock-money-clock-notices", sections, N, {200: N})
     await batch("different", lambda i: save(i, f"B{i + 2}"), N, {200: N})
     await batch("same", lambda i: save(i, "C2"), N, {200: 1, 409: N - 1})
     doc = (await request(0, path)).json()
@@ -167,7 +183,7 @@ async def exercise(client):
         return r.status_code
 
     await asyncio.gather(
-        batch("login", login, 20, {200: 20}),
+        batch("login", login, min(N, 50), {200: min(N, 50)}),
         batch("home-during-login", home, N, {200: N}),
     )
     db = Database()

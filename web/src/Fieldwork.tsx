@@ -1,3 +1,4 @@
+import { usePageState } from "./pageState";
 import { useEffect, useState, useRef } from "react";
 import {
   Camera,
@@ -36,9 +37,14 @@ type Ticket = {
   reviewed: number;
   manager: string;
   decision: string;
-  lat: number;
-  lng: number;
-  accuracy: number;
+  lat: number | null;
+  lng: number | null;
+  accuracy: number | null;
+  address?: string;
+  address_source?: string;
+  zone?: string;
+  needs_location_check?: boolean;
+  reference_age?: number;
 };
 type Fault = {
   id: string;
@@ -60,7 +66,7 @@ const states: Record<string, string> = {
   approved: "Đã duyệt",
   rejected: "Từ chối",
 };
-function locate(): Promise<GeolocationCoordinates> {
+function locate(): Promise<GeolocationPosition> {
   return new Promise((resolve, reject) => {
     const gps = navigator.geolocation;
     if (!gps) {
@@ -74,9 +80,9 @@ function locate(): Promise<GeolocationCoordinates> {
       if (finished) return;
       finished = true;
       clearTimeout(timer);
+      clearTimeout(fallback);
       if (id !== undefined) gps.clearWatch(id);
-      if (best && Math.abs(Date.now() - best.timestamp) < 30000)
-        resolve(best.coords);
+      if (best && Math.abs(Date.now() - best.timestamp) < 30000) resolve(best);
       else
         reject(
           Error(
@@ -85,18 +91,31 @@ function locate(): Promise<GeolocationCoordinates> {
         );
     };
     const timer = window.setTimeout(done, 12000);
+    function sample(pos: GeolocationPosition) {
+      if (finished) return;
+      if (
+        pos.coords.accuracy > 0 &&
+        pos.coords.accuracy <= 100000 &&
+        Math.abs(Date.now() - pos.timestamp) < 30000 &&
+        (!best || pos.coords.accuracy < best.coords.accuracy)
+      )
+        best = pos;
+      if (best && best.coords.accuracy <= 15) done();
+    }
+    // Fall back to the device's lower-power positioning when the precise
+    // request cannot produce a fix indoors. Coordinates stay in IMT.
+    const fallback = window.setTimeout(() => {
+      if (!finished)
+        gps.getCurrentPosition(sample, () => {}, {
+          enableHighAccuracy: false,
+          maximumAge: 0,
+          timeout: 7000,
+        });
+    }, 2500);
     id = gps.watchPosition(
-      (pos) => {
-        if (
-          pos.coords.accuracy > 0 &&
-          Math.abs(Date.now() - pos.timestamp) < 30000 &&
-          (!best || pos.coords.accuracy < best.coords.accuracy)
-        )
-          best = pos;
-        if (best && best.coords.accuracy <= 15) done();
-      },
-      (e) => {
-        if (e.code === 1 || e.code === 3) done();
+      sample,
+      (error) => {
+        if (error.code === 1 || error.code === 3) done();
       },
       { enableHighAccuracy: true, timeout: 11500, maximumAge: 0 },
     );
@@ -201,15 +220,39 @@ function Evidence({ src }: { src: string }) {
 function Position({ a }: { a: Ticket }) {
   return (
     <div className="place36">
-      {a.city && (
-        <b>{[a.ward, a.city, a.country].filter(Boolean).join(", ")}</b>
-      )}
-      <div className="geo">
+      <b className="row">
         <MapPin />
+        {a.project_name || a.site}
+      </b>
+      {a.zone && <span>Khu vực tự khai · {a.zone}</span>}
+      {a.address && (
         <span>
-          {a.lat.toFixed(6)}, {a.lng.toFixed(6)} · ±{Math.ceil(a.accuracy)} m
+          {a.address_source === "project" ? "Địa chỉ dự án" : "Địa chỉ tự khai"}{" "}
+          · {a.address}
         </span>
-      </div>
+      )}
+      {a.city && (
+        <b>
+          {a.reference_age ? "Điểm tham chiếu · " : "Vị trí máy đo · "}
+          {[a.ward, a.city, a.country].filter(Boolean).join(", ")}
+        </b>
+      )}
+      {a.needs_location_check && (
+        <strong className="check39">Cần xác minh vị trí</strong>
+      )}
+      {a.lat != null && a.lng != null && a.accuracy != null && (
+        <details>
+          <summary>
+            {a.reference_age
+              ? "Đo trước khi xuống hầm · " + a.reference_age + " giây trước"
+              : "Chi tiết định vị"}{" "}
+            · ±{Math.ceil(a.accuracy)} m
+          </summary>
+          <small>
+            {a.lat.toFixed(6)}, {a.lng.toFixed(6)}
+          </small>
+        </details>
+      )}
       {a.gps_note && <small className="review36">{a.gps_note}</small>}
     </div>
   );
@@ -228,7 +271,11 @@ function Decision({ a, reload }: { a: Ticket; reload: () => Promise<void> }) {
       <input
         value={note}
         maxLength={500}
-        placeholder="Ý kiến duyệt hoặc lý do từ chối"
+        placeholder={
+          a.needs_location_check
+            ? "Cách xác minh vị trí hoặc lý do từ chối"
+            : "Ý kiến duyệt hoặc lý do từ chối"
+        }
         onChange={(e) => write(e.target.value)}
       />
       <div className="row">
@@ -240,7 +287,7 @@ function Decision({ a, reload }: { a: Ticket; reload: () => Promise<void> }) {
         </button>
         <button
           className="primary"
-          disabled={busy}
+          disabled={busy || (!!a.needs_location_check && !note.trim())}
           onClick={() => decide("approved")}
         >
           <Check />
@@ -258,18 +305,25 @@ export function Attendance({
   admin: boolean;
   initial?: Staff;
 }) {
+  const [indoor, inside] = usePageState("clock.indoor", false),
+    [registered, register] = useState(""),
+    [address, locateSite] = useState(""),
+    [zone, area] = useState(""),
+    [confirmed, confirm] = useState(false),
+    [reference, remember] = useState<GeolocationPosition>(),
+    [retryFile, retain] = useState<File>();
   const [site, setSite] = useState(initial?.name || ""),
-    [project, setProject] = useState(initial?.id || ""),
+    [project, setProject] = usePageState("clock.project", initial?.id || ""),
     [projects, dirs] = useState<Staff[]>([]),
-    [action, setAction] = useState("in"),
+    [action, setAction] = usePageState("clock.action", "in"),
     [draft, open] = useState<Ticket>(),
     [team, roster] = useState<Staff[]>([]),
     [chosen, choose] = useState<string[]>([]),
     [note, write] = useState(""),
     [list, records] = useState<Ticket[]>([]),
-    [day, setDay] = useState(""),
+    [day, setDay] = usePageState("clock.day", ""),
     [query, search] = useState(""),
-    [offset, paginate] = useState(0),
+    [offset, paginate] = usePageState("clock.offset", 0),
     [more, next] = useState(false),
     [status, message] = useState(""),
     [success, notify] = useState("");
@@ -279,7 +333,9 @@ export function Attendance({
   const seq = useRef(0);
   async function load() {
     const id = ++seq.current;
-    const result = await api("attendance?day=" + day + "&offset=" + offset);
+    const result = await api(
+      "attendance?day=" + encodeURIComponent(day) + "&offset=" + offset,
+    );
     if (id === seq.current) {
       syncWarn("");
       records(result.rows);
@@ -291,12 +347,25 @@ export function Attendance({
       message("Đang tải…");
       await Promise.all([
         load(),
-        api("attendance/roster?with_projects=true&project=" + project).then(
-          (x) => {
+        api(
+          "attendance/roster?with_projects=true&project=" +
+            encodeURIComponent(project),
+        )
+          .catch(async (e) => {
+            if (!project || ![403, 404].includes(e.status)) throw e;
+            const fallback = await api("attendance/roster?with_projects=true");
+            setProject("");
+            setSite("");
+            choose([]);
+            return fallback;
+          })
+          .then((x) => {
             roster(x.rows);
             dirs(x.projects);
-          },
-        ),
+            register(x.address || "");
+            const current = x.projects.find((p: Staff) => p.id === project);
+            if (current) setSite((old) => old || current.name);
+          }),
       ]);
     });
   }, [day, offset, project]);
@@ -314,25 +383,60 @@ export function Attendance({
     notify("");
     run(async () => {
       message("Đang xác định vị trí…");
-      const [coords, photo] = await Promise.all([locate(), reduce(file)]);
+      const [fix, photo] = await Promise.all([
+        locate().catch(() => undefined),
+        reduce(file),
+      ]);
+      const age = reference
+        ? Math.max(1, Math.ceil((Date.now() - reference.timestamp) / 1000))
+        : 0;
+      const prior =
+        indoor &&
+        reference &&
+        age <= 900 &&
+        (!fix || fix.coords.accuracy > 100);
+      const coords = prior ? reference?.coords : fix?.coords;
+      if (
+        !coords &&
+        (!indoor || !project || !zone.trim() || !(registered || address.trim()))
+      ) {
+        retain(file);
+        inside(true);
+        throw Error(
+          "Không lấy được vị trí mới. Hãy chọn dự án, xác nhận địa chỉ và khu vực rồi thử lại với ảnh đã chụp.",
+        );
+      }
       const body = new FormData();
       body.set("site", site.trim());
       body.set("project", project);
       body.set("action", action);
-      body.set("lat", String(coords.latitude));
-      body.set("lng", String(coords.longitude));
-      body.set("accuracy", String(coords.accuracy));
+      body.set("zone", indoor ? zone.trim() : "");
+      body.set("address", registered ? "" : address.trim());
+      body.set("indoor", String(indoor));
+      if (prior) body.set("reference_age", String(age));
+      if (coords) {
+        body.set("lat", String(coords.latitude));
+        body.set("lng", String(coords.longitude));
+        body.set("accuracy", String(coords.accuracy));
+      }
       body.set("file", photo);
       message("Đang đối chiếu hai lượt đếm…");
       const a = await api("attendance/capture", body);
       open(a);
+      confirm(false);
+      retain(undefined);
+      remember(undefined);
       choose([]);
       write("");
       search("");
     });
   }
   async function send() {
-    await api("attendance/" + draft!.id + "/submit", { ids: chosen, note });
+    await api("attendance/" + draft!.id + "/submit", {
+      ids: chosen,
+      note,
+      confirm_location: confirmed,
+    });
     open(undefined);
     notify("Đã gửi danh sách chờ quản trị duyệt.");
     await load();
@@ -372,6 +476,10 @@ export function Attendance({
                 disabled={busy}
                 onChange={(e) => {
                   setProject(e.target.value);
+                  register("");
+                  locateSite("");
+                  area("");
+                  remember(undefined);
                   roster([]);
                   choose([]);
                   setSite(
@@ -400,11 +508,104 @@ export function Attendance({
               placeholder="Tên công trình hoặc địa điểm"
             />
           </label>
+          <div className="place39">
+            {registered ? (
+              <div className="row">
+                <MapPin />
+                <span>
+                  <small>Địa chỉ dự án</small>
+                  <b>{registered}</b>
+                </span>
+              </div>
+            ) : (
+              <label>
+                Địa chỉ công trình {indoor ? "*" : "(nếu có)"}
+                <input
+                  maxLength={180}
+                  disabled={busy}
+                  placeholder="Số nhà, đường, phường, tỉnh hoặc thành phố"
+                  value={address}
+                  onChange={(e) => locateSite(e.target.value)}
+                />
+              </label>
+            )}
+            <label className="inside39">
+              <input
+                type="checkbox"
+                checked={indoor}
+                disabled={busy}
+                onChange={(e) => {
+                  inside(e.target.checked);
+                  remember(undefined);
+                }}
+              />
+              Tầng hầm hoặc nơi sóng yếu
+            </label>
+            {indoor && (
+              <>
+                {!project && (
+                  <small>
+                    Chọn dự án được giao để gửi phiếu khi mất tín hiệu.
+                  </small>
+                )}
+                <label>
+                  Tầng và khu vực làm việc
+                  <input
+                    value={zone}
+                    maxLength={90}
+                    placeholder="Ví dụ B2, phòng bơm, cột C12"
+                    disabled={busy}
+                    onChange={(e) => area(e.target.value)}
+                  />
+                </label>
+                <div className="row wrap">
+                  {["B1", "B2", "B3", "B4"].map((f) => (
+                    <button
+                      key={f}
+                      disabled={busy}
+                      aria-pressed={zone === f}
+                      onClick={() => area(f)}
+                    >
+                      {f}
+                    </button>
+                  ))}
+                </div>
+                {project && (
+                  <button
+                    disabled={busy}
+                    onClick={() =>
+                      run(async () => {
+                        message("Đang lấy điểm tham chiếu…");
+                        const pos = await locate();
+                        if (pos.coords.accuracy > 100)
+                          throw Error("Tín hiệu quá yếu. Thử lại gần lối vào.");
+                        remember(pos);
+                      })
+                    }
+                  >
+                    <MapPin />
+                    Lấy vị trí trước khi xuống hầm
+                  </button>
+                )}
+                {reference && (
+                  <b>
+                    Đã đo lúc {time(reference.timestamp)} · ±
+                    {Math.ceil(reference.coords.accuracy)} m
+                  </b>
+                )}
+                <small>
+                  Điểm trước khi xuống hầm chỉ dùng để đối chiếu trong 15 phút
+                  trên trang này. Nếu máy mất tín hiệu, quản lý sẽ kiểm tra địa
+                  chỉ và khu vực bạn khai.
+                </small>
+              </>
+            )}
+          </div>
           <small>
-            Xã, phường và tỉnh, thành được tra từ GPS. Giờ ghi trên ảnh là lúc
-            máy chủ nhận yêu cầu, theo giờ Việt Nam. Chụp cả nhóm khi mọi người
-            đã đồng ý. Ảnh và vị trí được lưu trên máy chủ. Gemini đếm hai lượt
-            trên ảnh đã bỏ siêu dữ liệu, không xác định danh tính.
+            Giờ ghi trên ảnh là lúc máy chủ nhận yêu cầu, theo giờ Việt Nam.
+            Chụp cả nhóm khi mọi người đã đồng ý. Ảnh và vị trí được lưu trên
+            máy chủ. Gemini đếm hai lượt trên ảnh đã bỏ siêu dữ liệu, không xác
+            định danh tính.
           </small>
           <input
             hidden
@@ -418,9 +619,21 @@ export function Attendance({
               e.target.value = "";
             }}
           />
+          {retryFile && (
+            <button
+              disabled={busy || !site.trim() || (indoor && !zone.trim())}
+              onClick={() => capture(retryFile)}
+            >
+              Thử lại với ảnh đã chụp
+            </button>
+          )}
           <button
             className="primary shutter"
-            disabled={busy || !site.trim()}
+            disabled={
+              busy ||
+              !site.trim() ||
+              (indoor && (!zone.trim() || !(registered || address.trim())))
+            }
             onClick={() => input.current?.click()}
           >
             <Camera />
@@ -437,6 +650,16 @@ export function Attendance({
           </div>
           <CrewPhoto a={draft} preview />
           <Position a={draft} />
+          {draft.needs_location_check && (
+            <label className="inside39">
+              <input
+                type="checkbox"
+                checked={confirmed}
+                onChange={(e) => confirm(e.target.checked)}
+              />
+              Tôi xác nhận nơi làm việc đã khai và đề nghị quản lý kiểm tra.
+            </label>
+          )}
           <div className="apart countbar">
             <b>
               <Users /> AI đếm {draft.ai_count ?? "—"}
@@ -497,7 +720,12 @@ export function Attendance({
             </button>
             <button
               className="primary"
-              disabled={busy || !chosen.length || (reason && !note.trim())}
+              disabled={
+                busy ||
+                !chosen.length ||
+                (reason && !note.trim()) ||
+                (!!draft.needs_location_check && !confirmed)
+              }
               onClick={() => {
                 message("Đang gửi…");
                 run(send);

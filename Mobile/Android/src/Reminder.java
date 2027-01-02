@@ -26,7 +26,7 @@ public final class Reminder extends BroadcastReceiver {
         if(rows.length()>400) return;
         SharedPreferences p=prefs(c);
         NotificationManager notifications=c.getSystemService(NotificationManager.class);
-        notifications.createNotificationChannel(new NotificationChannel(CHANNEL,"Nhắc trả đồ",NotificationManager.IMPORTANCE_DEFAULT));
+        channel(c);
         java.util.HashMap<String,Long> next=new java.util.HashMap<>();
         for(int n=0;n<rows.length();n++){
             JSONObject r=rows.getJSONObject(n);
@@ -66,14 +66,54 @@ public final class Reminder extends BroadcastReceiver {
         long due=p.getLong(id,0), now=System.currentTimeMillis();
         if(due>now){plan(c,id,due);return;}
         plan(c,id,now+DAY);
+        display(c,id,false);
+    }
+    private static void channel(Context c){
+        NotificationManager nm=c.getSystemService(NotificationManager.class);
+        NotificationChannel ch=new NotificationChannel(CHANNEL,"Nhắc trả đồ",NotificationManager.IMPORTANCE_HIGH);
+        ch.setDescription("Thông báo đến hạn trả vật dụng của IMT Management");
+        ch.enableVibration(true);
+        nm.createNotificationChannel(ch);
+    }
+    static void settings(Activity c){
+        channel(c);
+        Intent intent=new Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+            .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE,c.getPackageName());
+        if(c.getSystemService(NotificationManager.class).areNotificationsEnabled()){
+            intent.setAction(android.provider.Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                .putExtra(android.provider.Settings.EXTRA_CHANNEL_ID,CHANNEL);
+        }
+        try{c.startActivity(intent);}catch(ActivityNotFoundException e){
+            c.startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,android.net.Uri.parse("package:"+c.getPackageName())));
+        }
+    }
+    static void test(Main c){
+        channel(c);
+        if(Build.VERSION.SDK_INT>=33 && c.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED){
+            c.requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},39);
+            return;
+        }
+        NotificationManager nm=c.getSystemService(NotificationManager.class);
+        if(!nm.areNotificationsEnabled()||nm.getNotificationChannel(CHANNEL).getImportance()<NotificationManager.IMPORTANCE_HIGH)
+            c.note("Trong Cài đặt thông báo, chọn Nhắc trả đồ và bật Hiển thị nổi.");
+        display(c,"preview",true);
+    }
+    static void display(Context c,String id,boolean test){
+        channel(c);
         NotificationManager nm=c.getSystemService(NotificationManager.class);
         if(!nm.areNotificationsEnabled())return;
-        PendingIntent open=PendingIntent.getActivity(c,1,new Intent(c,Main.class).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP).putExtra("stock",true),
+        PendingIntent open=PendingIntent.getActivity(c,test?2:1,new Intent(c,Main.class).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP).putExtra("stock",true),
             PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
+        String text=test?"Thông báo thử · Chạm để mở Kho.":"Mở Kho để kiểm tra phiếu và chụp ảnh trả đồ.";
         Notification notice=new Notification.Builder(c,CHANNEL)
-            .setSmallIcon(android.R.drawable.ic_popup_reminder)
-            .setContentTitle("Đã đến hạn trả đồ")
-            .setContentText("Mở Kho để kiểm tra phiếu và chụp ảnh trả đồ.")
+            .setSmallIcon(R.drawable.imt_status)
+            .setLargeIcon(android.graphics.drawable.Icon.createWithResource(c,R.drawable.icon))
+            .setColor(0xff1646bd)
+            .setCategory(Notification.CATEGORY_REMINDER)
+            .setShowWhen(true)
+            .setContentTitle(test?"IMT Management":"Đến hạn trả đồ")
+            .setContentText(text)
+            .setStyle(new Notification.BigTextStyle().bigText(text))
             .setContentIntent(open).setAutoCancel(true).setVisibility(Notification.VISIBILITY_PRIVATE).build();
         nm.notify(id,1,notice);
     }
