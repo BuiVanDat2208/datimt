@@ -1,10 +1,19 @@
-# IMT Management 3.5 · Sổ biên bản dùng chung
+# IMT Management 3.6 · Sổ biên bản dùng chung
 
 [**Mở ứng dụng**](https://datimt-scan-v2.onrender.com/) · [Web](web/) · [Máy chủ](backend/app/) · [Android](Mobile/Android/) · [iOS](Mobile/iOS/) · [Mẫu Excel](backend/templates/)
 
 IMT Management giúp đội kỹ thuật chụp ghi chép viết tay, đối chiếu số liệu do Gemini đọc và điền vào mẫu Excel, Word hoặc PDF. Mỗi công trình có thể có một thư mục riêng với nhiều biên bản. Nhóm dùng chung một cơ sở dữ liệu và cần kết nối Internet khi làm việc trên bản trực tuyến.
 
 > [**Tải bản Android và xem cách cài trên iPhone**](releases/3.5/README.md) · Mã nguồn phát hành nằm trên nhánh `main`. Dịch vụ Render hiện dùng nhánh `datimt-scan-v2`.
+
+## IMT Management 3.6
+
+- Mở lại ứng dụng sau thời gian nghỉ trên gói miễn phí. Máy chủ có thể trả giao diện công khai trong khi chờ PostgreSQL. Chỉ nạp thư viện xử lý tài liệu khi dùng. Render vẫn cần thời gian bật máy chủ sau khi ngủ.
+- Khi chấm công, nhập và xác nhận đúng tên công trình. Điện thoại tìm tín hiệu GPS mới trong tối đa 12 giây. Máy chủ tự tra xã, phường và tỉnh, thành bằng [bản đồ lưu trong hệ thống](backend/maps/README.md). Nếu sát ranh hoặc sai số quá lớn, ứng dụng cảnh báo và để trống địa giới chưa xác định.
+- Chọn **Giờ và vị trí** để xem bản sao ghi thời điểm máy chủ nhận yêu cầu theo giờ Việt Nam, địa giới, công trình, tọa độ và sai số. Xem **Ảnh nhóm** để đối chiếu ảnh chưa đóng dấu. Ảnh cũ chưa có kết quả tra cứu vẫn xem được.
+- Gemini nhận ảnh đã bỏ siêu dữ liệu, trước khi chèn địa điểm. Tọa độ do ứng dụng lấy được lưu riêng. Không dùng nhận diện khuôn mặt. Tránh chụp thông tin riêng hoặc tọa độ đã in trên ảnh.
+- Mở **Kiểm đếm** để so từng điểm với người có mặt. Hai lượt phải cùng kết quả, rõ ràng và khớp số điểm. Khi chưa đủ căn cứ hoặc danh sách lệch số đếm, cần ghi lý do hoặc chụp lại. Người chụp chọn tên, quản trị duyệt. Hai lượt vẫn có thể cùng đếm nhầm.
+- Bản web 3.6 dùng được với ứng dụng điện thoại 3.5. Khi tự triển khai với tài khoản PostgreSQL chỉ có quyền thao tác dữ liệu, tạo bảng `attendance_context` theo [lược đồ](backend/app/db.py) trước khi cập nhật. Cấp quyền SELECT và INSERT cho tài khoản chạy ứng dụng. Docker dựng bản đồ khi build.
 
 ## IMT Management 3.5
 
@@ -18,7 +27,7 @@ IMT Management giúp đội kỹ thuật chụp ghi chép viết tay, đối chi
 - Trong biên bản, mở **Ảnh lỗi máy**, chọn dòng nếu bảng hỗ trợ, kiểm tra mã máy, thêm ảnh và mô tả rồi bấm **Lưu lỗi vào biên bản**. Ứng dụng giữ ảnh kèm tên người gửi và thời gian trong lịch sử biên bản. Khi dòng có một cột ghi chú phù hợp và còn đủ chỗ, nội dung sẽ nối vào ô đó. Bản xuất Excel, Word và PDF có phụ lục ảnh lỗi. Mọi người có quyền xem biên bản có thể xem ảnh này.
 - Mở **Chấm công**, chọn **Vào ca** hoặc **Ra ca**, nhập công trình và chụp nhóm sau khi mọi người đồng ý. Cho phép camera và vị trí. Hệ thống lưu ảnh, người gửi, GPS kèm sai số và giờ máy chủ nhận ảnh. Giờ hiển thị theo Việt Nam. Vị trí do thiết bị cung cấp, quản trị cần đối chiếu với ảnh khi duyệt.
 - Gemini chỉ nhận ảnh đã bỏ siêu dữ liệu để đếm người. Tọa độ và thời gian lưu riêng, ứng dụng không nhận dạng khuôn mặt. Tránh chèn chữ tọa độ trực tiếp lên ảnh. Người chụp chọn tên từng nhân viên có mặt và bấm **Gửi duyệt** trong 60 phút. Ghi lý do nếu số tên khác số AI đếm hoặc AI không đếm được. Nhân viên xem phiếu mình gửi. Quản trị kiểm tra ảnh, danh sách và duyệt hoặc từ chối.
-- **Đọc kỹ** kiểm tra theo cột, phóng to chi tiết và hiển thị các giá trị đọc khác nhau để đối chiếu. Khi đọc một ảnh bảng, app mặc định dùng tối đa 3 lượt AI. Với nhiều ảnh, mặc định 2 lượt mỗi ảnh. Mỗi lần đếm người dùng thêm 1 lượt. Hãy kiểm tra các ô thiếu, cảnh báo và số đo trước khi xác nhận.
+- **Đọc kỹ** kiểm tra theo cột, phóng to chi tiết và hiển thị các giá trị đọc khác nhau để đối chiếu. Khi đọc một ảnh bảng, app mặc định dùng tối đa 3 lượt AI. Với nhiều ảnh, mặc định 2 lượt mỗi ảnh. Mỗi lần đếm người dùng tối đa 2 lượt. Hãy kiểm tra các ô thiếu, cảnh báo và số đo trước khi xác nhận.
 
 Khi nâng cấp PostgreSQL với tài khoản chạy ứng dụng chỉ có quyền thao tác dữ liệu, quản trị cơ sở dữ liệu cần tạo hai bảng `attendance`, `fault_reports` và các chỉ mục theo `backend/app/db.py` trước khi phát hành. Cấp SELECT, INSERT, UPDATE, DELETE trên attendance và SELECT, INSERT trên fault_reports cho tài khoản này. Dự trù dung lượng cho ảnh và giới hạn quyền truy cập bản sao lưu.
 

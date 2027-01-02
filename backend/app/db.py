@@ -69,6 +69,9 @@ CREATE TABLE IF NOT EXISTS attendance (
  members TEXT NOT NULL DEFAULT '[]', note TEXT NOT NULL DEFAULT '', submitted BIGINT,
  reviewer TEXT REFERENCES people(id), reviewed BIGINT, decision TEXT NOT NULL DEFAULT ''
 );
+CREATE TABLE IF NOT EXISTS attendance_context (
+ attendance_id TEXT PRIMARY KEY REFERENCES attendance(id) ON DELETE CASCADE, details TEXT NOT NULL
+);
 CREATE INDEX IF NOT EXISTS attendance_time ON attendance(state,created);
 CREATE INDEX IF NOT EXISTS attendance_actor ON attendance(actor,created)
 """
@@ -124,6 +127,13 @@ class Database:
             with sqlite3.connect(self.path) as c:
                 c.execute("PRAGMA journal_mode=WAL")
             c.close()
+        try:
+            self.validate()
+        except Exception:
+            self.close()
+            raise
+
+    def validate(self):
         with self.tx(True) as tx:
             if self.pool:
                 # A provisioned production role needs DML only. Refuse incomplete schemas.
@@ -141,6 +151,7 @@ class Database:
                         "scan_reviews",
                         "fault_reports",
                         "attendance",
+                        "attendance_context",
                         "folders",
                         "folder_members",
                         "document_folder",

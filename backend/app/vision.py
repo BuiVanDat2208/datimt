@@ -7,13 +7,14 @@ import threading
 
 import httpx
 from fastapi import HTTPException
-from openpyxl import load_workbook
 from PIL import Image
 
 from . import orient
-from .forms import W, checked, fail, inspect_excel, word_text, xml
-from .image_processor import preprocess_scan_image
-from .pdf_forms import inspect_pdf
+
+
+def fail(message):
+    raise HTTPException(422, message)
+
 
 MODEL = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
 GATE = threading.BoundedSemaphore(2)
@@ -46,7 +47,14 @@ BOXES = object_schema(
 
 
 def source_parts(data, name, angle):
+    from openpyxl import load_workbook
+
+    from .forms import W, checked, inspect_excel, word_text, xml
+    from .image_processor import preprocess_scan_image
+
     if name.endswith(".pdf") or data[:5] == b"%PDF-":
+        from .pdf_forms import inspect_pdf
+
         inspect_pdf(data)
         return [("application/pdf", data)]
     if name.endswith((".xlsx", ".docx")):

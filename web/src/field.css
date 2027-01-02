@@ -139,3 +139,111 @@ button.proof {
     white-space: nowrap;
   }
 }
+
+.crew36,
+.place36 {
+  display: grid;
+  min-width: 0;
+  gap: 9px;
+}
+.place36 {
+  font-size: 14px;
+  gap: 4px;
+}
+.modes36 {
+  display: flex;
+  gap: 3px;
+  padding: 4px;
+  border-radius: 13px;
+  background: #edf2fa;
+}
+.modes36 button {
+  color: #485d80;
+  flex: 1;
+  padding: 7px 3px;
+  border: 0;
+  min-height: 39px;
+  font-size: 13px;
+  background: transparent;
+  border-radius: 10px;
+}
+.modes36 button[aria-pressed="true"] {
+  color: #103a9e;
+  box-shadow: 0 1px 5px #152c5b21;
+  background: #fff;
+}
+.frame36 {
+  border-radius: 14px;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  min-width: 0;
+  width: 100%;
+  padding: 0;
+  overflow: hidden;
+  background: #eaf0fa;
+  cursor: zoom-in;
+}
+.frame36.large {
+  cursor: zoom-out;
+}
+.scene36 {
+  display: inline-block;
+  position: relative;
+  max-width: 100%;
+}
+.scene36 img {
+  display: block;
+  width: auto;
+  max-width: 100%;
+  max-height: 45dvh;
+}
+.frame36.large .scene36 img {
+  max-height: none;
+}
+.dot36 {
+  display: grid;
+  place-items: center;
+  position: absolute;
+  transform: translate(-50%, -50%);
+  color: white;
+  background: #184ecb;
+  border: 2px solid white;
+  border-radius: 50%;
+  font-size: 12px;
+  width: 24px;
+  height: 24px;
+  font-weight: 700;
+  box-shadow: 0 2px 6px #11224580;
+}
+.passes36 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  color: #495b79;
+  font-size: 13px;
+}
+.passes36 > b {
+  margin-left: auto;
+  color: #00725a;
+}
+.review36,
+.passes36 > .review36 {
+  color: #954d10;
+  font-weight: 650;
+}
+@media (max-width: 370px) {
+  .modes36 button,
+  .passes36 {
+    font-size: 12px;
+  }
+  .passes36 {
+    gap: 5px;
+  }
+  .dot36 {
+    width: 19px;
+    height: 19px;
+    font-size: 10px;
+  }
+}
