@@ -21,6 +21,8 @@ type Suggestion = {
   target?: string;
   identity?: string;
   alternative?: string;
+  options?: string[];
+  votes?: number;
   sourceRow?: number;
 };
 type Props = {
@@ -35,7 +37,7 @@ type Props = {
     reviewed: boolean,
   ) => Promise<void>;
 };
-async function reduce(file: File) {
+export async function reduce(file: File) {
   if (!file.type.startsWith("image/")) return file;
   try {
     const img = await createImageBitmap(file, {
@@ -94,6 +96,8 @@ export default function Scan({ path, index, s, close, save }: Props) {
   const [queue, setQueue] = useState<Item[]>([]),
     [pos, select] = useState(0),
     [verify, toggle] = useState(true),
+    [deep, intense] = useState(true),
+    [onlyReview, filterReview] = useState(false),
     [append, mode] = useState(!!s.table),
     [instruction, ask] = useState(""),
     [stage, setStage] = useState(""),
@@ -133,6 +137,7 @@ export default function Scan({ path, index, s, close, save }: Props) {
     change(list.map((x, j) => (i === j ? { ...x, ...p } : x)));
   }
   function jump(i: number) {
+    filterReview(false);
     select(i);
     confirmSave("");
     setErr("");
@@ -233,6 +238,10 @@ export default function Scan({ path, index, s, close, save }: Props) {
           f.set("append", String(append));
           f.set("verify", String(verify));
           f.set("by_label", String(verify));
+          f.set(
+            "deep",
+            String(verify && deep && !!s.table && queue.length === 1),
+          );
           f.set("angle", String(entry.angle));
           f.set("instruction", instruction);
           const result = await api(path + "/scan", f);
@@ -477,6 +486,20 @@ export default function Scan({ path, index, s, close, save }: Props) {
                   </small>
                 </div>
               )}
+              {verify &&
+                s.table &&
+                queue.length === 1 &&
+                file?.type.startsWith("image/") && (
+                  <label className="row">
+                    <input
+                      type="checkbox"
+                      checked={deep}
+                      disabled={busy}
+                      onChange={(e) => intense(e.target.checked)}
+                    />
+                    Đọc kỹ · Phóng to kiểm tra lần thứ ba
+                  </label>
+                )}
               <details>
                 <summary>Tuỳ chọn nhận diện</summary>
                 <label>
@@ -500,8 +523,17 @@ export default function Scan({ path, index, s, close, save }: Props) {
               </details>
               <small>
                 Máy chủ tự xoay ảnh khi chọn. Bấm đọc sẽ gửi {pending} tệp tới
-                Gemini ({pending * (verify ? 2 : 1)} lượt). Quản trị viên có thể
-                xem lại ảnh và kết quả.
+                Gemini (tối đa{" "}
+                {pending *
+                  (verify
+                    ? deep &&
+                      s.table &&
+                      queue.length === 1 &&
+                      file?.type.startsWith("image/")
+                      ? 3
+                      : 2
+                    : 1)}{" "}
+                lượt). Quản trị viên có thể xem lại ảnh và kết quả.
               </small>
               <button
                 disabled={busy || !pending}
@@ -616,62 +648,101 @@ export default function Scan({ path, index, s, close, save }: Props) {
                       </button>
                     </div>
                   </div>
+                  <label className="row">
+                    <input
+                      type="checkbox"
+                      checked={onlyReview}
+                      onChange={(e) => filterReview(e.target.checked)}
+                    />
+                    Chỉ xem ô cần kiểm tra hoặc bỏ sót
+                  </label>
                   <div className="results stack">
-                    {list.map((c, i) => (
-                      <div
-                        key={c.key}
-                        className={
-                          "suggest " +
-                          (c.confidence !== "high" ? "uncertain" : "")
-                        }
-                      >
-                        <label className="row">
+                    {onlyReview &&
+                      !list.some(
+                        (c) => c.confidence !== "high" || !c.selected,
+                      ) && (
+                        <small>
+                          Không có ô bị bỏ qua hoặc cần kiểm tra riêng.
+                        </small>
+                      )}
+                    {list.map((c, i) =>
+                      onlyReview &&
+                      c.confidence === "high" &&
+                      c.selected ? null : (
+                        <div
+                          key={c.key}
+                          className={
+                            "suggest " +
+                            (c.confidence !== "high" ? "uncertain" : "")
+                          }
+                        >
+                          <label className="row">
+                            <input
+                              type="checkbox"
+                              disabled={busy}
+                              checked={c.selected}
+                              onChange={(e) =>
+                                update(i, { selected: e.target.checked })
+                              }
+                            />
+                            {c.key} · {c.target || describe(s, c.key)}
+                          </label>
+                          {c.source && (
+                            <small>
+                              Ảnh{c.sourceRow ? " · dòng " + c.sourceRow : ""}
+                              {c.identity ? " · " + c.identity : ""} ·{" "}
+                              {c.source}
+                            </small>
+                          )}
+                          {c.alternative && (
+                            <small>
+                              Kết quả khác · <b>{c.alternative}</b>
+                            </small>
+                          )}
+                          {c.options?.length ? (
+                            <div className="row wrap">
+                              {c.options.map((v) => (
+                                <button
+                                  key={v}
+                                  disabled={busy}
+                                  onClick={() =>
+                                    update(i, { value: v, selected: true })
+                                  }
+                                >
+                                  Dùng {v}
+                                </button>
+                              ))}
+                            </div>
+                          ) : null}
+                          {c.prior && (
+                            <small>
+                              Đang có <b>{c.prior}</b> ·{" "}
+                              {c.prior === c.value
+                                ? "Trùng kết quả"
+                                : "Chọn để thay thế"}
+                            </small>
+                          )}
                           <input
-                            type="checkbox"
+                            placeholder="Điền số liệu còn thiếu"
+                            aria-label={"Đề xuất " + c.key}
                             disabled={busy}
-                            checked={c.selected}
+                            value={c.value}
+                            maxLength={2000}
                             onChange={(e) =>
-                              update(i, { selected: e.target.checked })
+                              update(i, {
+                                value: e.target.value,
+                                selected: true,
+                              })
                             }
                           />
-                          {c.key} · {c.target || describe(s, c.key)}
-                        </label>
-                        {c.source && (
-                          <small>
-                            Ảnh{c.sourceRow ? " · dòng " + c.sourceRow : ""}
-                            {c.identity ? " · " + c.identity : ""} · {c.source}
-                          </small>
-                        )}
-                        {c.alternative && (
-                          <small>
-                            Kết quả khác · <b>{c.alternative}</b>
-                          </small>
-                        )}
-                        {c.prior && (
-                          <small>
-                            Đang có <b>{c.prior}</b> ·{" "}
-                            {c.prior === c.value
-                              ? "Trùng kết quả"
-                              : "Chọn để thay thế"}
-                          </small>
-                        )}
-                        <input
-                          placeholder="Điền số liệu còn thiếu"
-                          aria-label={"Đề xuất " + c.key}
-                          disabled={busy}
-                          value={c.value}
-                          maxLength={2000}
-                          onChange={(e) =>
-                            update(i, { value: e.target.value, selected: true })
-                          }
-                        />
-                        {c.confidence !== "high" && (
-                          <small>
-                            Cần kiểm tra · {c.reason || "Chưa đọc rõ"}
-                          </small>
-                        )}
-                      </div>
-                    ))}
+                          {c.confidence !== "high" && (
+                            <small>
+                              Cần kiểm tra · {c.reason || "Chưa đọc rõ"}
+                            </small>
+                          )}
+                        </div>
+                      ),
+                    )}
                   </div>
                   {confirming && <div className="tip">{confirming}</div>}
                   <Warn text={err} />

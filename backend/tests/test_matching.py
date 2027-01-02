@@ -164,3 +164,49 @@ def test_merged_header(monkeypatch):
 def test_two_temperatures(monkeypatch):
     result = scan(monkeypatch, record(("Nhiệt độ hồi trước (°C)", "E", "22,9")))
     assert result["cells"][1]["confidence"] == "low"
+
+
+def test_no_stt_and_alias(monkeypatch):
+    s = sheet()
+    for i in range(1, 4):
+        s["fixed"].pop("A" + str(i))
+    r = scan(monkeypatch, record(("Cường độ dòng điện (A)", "C", "0,50")), template=s)
+    assert any(x["key"] == "F2" and x["value"] == "0,50" for x in r["cells"])
+
+
+def test_column_alignment():
+    from app.column_reader import unpack
+
+    response = dict(
+        identities=["A", "B", "C"],
+        columns=[
+            dict(
+                group="Sau",
+                source="Dòng điện (A)",
+                values=["1", "", "3"],
+                target="F",
+                uncertain=[3],
+            )
+        ],
+    )
+    rows = unpack(response)["rows"]
+    assert rows[2]["fields"] == [] and rows[3]["fields"][0]["certain"] is False
+    response["columns"][0]["values"].pop()
+    with pytest.raises(HTTPException):
+        unpack(response)
+
+
+def test_closeup_disagreement(monkeypatch):
+    one = record(("Dòng điện (A)", "F", "0,5"))
+    monkeypatch.setattr(matching, "read", lambda *args: one)
+    monkeypatch.setattr(
+        matching.detail_reader,
+        "inspect",
+        lambda *args: record(("Dòng điện (A)", "F", "0,6")),
+    )
+    cell = matching.match(sheet(), {}, b"", "a.jpg", 0, "", deep=True)["cells"][1]
+    assert (
+        cell["value"] == "0,5"
+        and cell["options"] == ["0,6"]
+        and cell["confidence"] == "low"
+    )

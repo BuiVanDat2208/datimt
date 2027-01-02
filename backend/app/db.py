@@ -54,7 +54,22 @@ CREATE TABLE IF NOT EXISTS scan_reviews (
  photo BYTEA, proposal TEXT NOT NULL, applied TEXT, revision INTEGER
 );
 CREATE INDEX IF NOT EXISTS scans_by_doc ON scan_events(doc,created);
-CREATE INDEX IF NOT EXISTS docs_in_folder ON document_folder(folder)
+CREATE INDEX IF NOT EXISTS docs_in_folder ON document_folder(folder);
+CREATE TABLE IF NOT EXISTS fault_reports (
+ id TEXT PRIMARY KEY, doc TEXT NOT NULL REFERENCES documents(id), actor TEXT NOT NULL REFERENCES people(id),
+ created BIGINT NOT NULL, page_no INTEGER NOT NULL, sheet_name TEXT NOT NULL, line_no INTEGER NOT NULL,
+ machine TEXT NOT NULL, note TEXT NOT NULL, photo BYTEA NOT NULL
+);
+CREATE INDEX IF NOT EXISTS fault_doc_time ON fault_reports(doc,created);
+CREATE TABLE IF NOT EXISTS attendance (
+ id TEXT PRIMARY KEY, actor TEXT NOT NULL REFERENCES people(id), created BIGINT NOT NULL,
+ action TEXT NOT NULL, site TEXT NOT NULL, lat DOUBLE PRECISION NOT NULL, lng DOUBLE PRECISION NOT NULL, accuracy DOUBLE PRECISION NOT NULL,
+ photo BYTEA NOT NULL, ai_count INTEGER, ai_note TEXT NOT NULL, state TEXT NOT NULL DEFAULT 'draft',
+ members TEXT NOT NULL DEFAULT '[]', note TEXT NOT NULL DEFAULT '', submitted BIGINT,
+ reviewer TEXT REFERENCES people(id), reviewed BIGINT, decision TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS attendance_time ON attendance(state,created);
+CREATE INDEX IF NOT EXISTS attendance_actor ON attendance(actor,created)
 """
 
 
@@ -116,6 +131,8 @@ class Database:
                         "grants_doc",
                         "history",
                         "scan_reviews",
+                        "fault_reports",
+                        "attendance",
                     ):
                         tx.run(f"SELECT 1 FROM {table} LIMIT 0")
                     return
