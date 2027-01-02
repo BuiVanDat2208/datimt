@@ -17,6 +17,20 @@ def lines(row):
     month = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split()[instant.month - 1]
     clock = instant.strftime(f"%d {month} %Y at %H:%M:%S")
     site = " ".join(unicodedata.normalize("NFC", row["site"]).split())
+    coords = "Không có định vị · Nhân viên khai báo"
+    if row.get("lat") is not None:
+        coords = f"{row['lat']:.6f}, {row['lng']:.6f}   ±{math.ceil(row['accuracy'])} m"
+        if row.get("reference_age"):
+            coords = f"Điểm tham chiếu trước {row['reference_age']} giây · " + coords
+        elif row["accuracy"] > 100:
+            coords = "Sai số lớn · " + coords
+    address = row.get("address")
+    if address:
+        address = (
+            "Địa chỉ dự án · "
+            if row.get("address_source") == "project"
+            else "Tự khai · "
+        ) + address
     return [
         x
         for x in (
@@ -25,7 +39,9 @@ def lines(row):
             row.get("ward"),
             row.get("country"),
             site,
-            f"{row['lat']:.6f}, {row['lng']:.6f}   ±{math.ceil(row['accuracy'])} m",
+            address,
+            "Khu vực tự khai · " + row["zone"] if row.get("zone") else "",
+            coords,
         )
         if x
     ]

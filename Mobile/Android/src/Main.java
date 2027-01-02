@@ -26,6 +26,10 @@ public final class Main extends Activity {
     }
     @Override public void onRequestPermissionsResult(int code,String[] perms,int[] results){
         super.onRequestPermissionsResult(code,perms,results);
+        if(code==39){
+            if(getSystemService(NotificationManager.class).areNotificationsEnabled()) Reminder.test(this);
+            else note("Chưa được cấp quyền. Hãy mở Cài đặt thông báo.");
+        }
         if(code==38){
             if(!getSystemService(NotificationManager.class).areNotificationsEnabled()) note("Chưa bật thông báo. Hãy bật trong Cài đặt.");
             else note("Đã bật nhắc trả đồ.");
@@ -118,6 +122,13 @@ public final class Main extends Activity {
                 if(isFinishing() || web.getUrl()==null || !trusted(Uri.parse(web.getUrl())))return;
                 try { Reminder.sync(Main.this,new JSONObject(payload)); }
                 catch(Exception e){note("Không thể đặt lịch nhắc. Mở Kho để thử lại.");}
+            });
+        }
+        @JavascriptInterface public void alerts(String action){
+            runOnUiThread(()->{
+                if(isFinishing() || web.getUrl()==null || !trusted(Uri.parse(web.getUrl())))return;
+                if("settings".equals(action))Reminder.settings(Main.this);
+                else if("test".equals(action))Reminder.test(Main.this);
             });
         }
         @JavascriptInterface public boolean projectReports(){return true;}

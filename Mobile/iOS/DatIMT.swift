@@ -3,9 +3,21 @@ import UIKit
 import WebKit
 
 @main
-class AppDelegate: UIResponder, UIApplicationDelegate {
+class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterDelegate {
+    func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
+                                withCompletionHandler complete: @escaping (UNNotificationPresentationOptions) -> Void) {
+        complete([.banner, .list, .sound])
+    }
+    func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
+                                withCompletionHandler complete: @escaping () -> Void) {
+        DispatchQueue.main.async {
+            (self.window?.rootViewController as? Workspace)?.openStock()
+            complete()
+        }
+    }
     var window: UIWindow?
     func application(_ application: UIApplication, didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
+        UNUserNotificationCenter.current().delegate = self
         let win = UIWindow(frame: UIScreen.main.bounds)
         win.rootViewController = Workspace()
         win.makeKeyAndVisible()
@@ -26,6 +38,7 @@ final class Workspace: UIViewController, WKNavigationDelegate, WKScriptMessageHa
         c.userContentController.add(self, name:"DatIMTNative")
         c.userContentController.add(self, name:"IMTReports")
         c.userContentController.add(self, name:"IMTReminders")
+        c.userContentController.add(self, name:"IMTAlerts")
         web = WKWebView(frame:.zero,configuration:c)
         web.navigationDelegate = self
         web.scrollView.contentInsetAdjustmentBehavior = .never
@@ -95,6 +108,7 @@ final class Workspace: UIViewController, WKNavigationDelegate, WKScriptMessageHa
                 }
                 for (delay,key) in times.sorted(by: { $0.0 < $1.0 }).prefix(60) {
                     let content = UNMutableNotificationContent()
+                    content.threadIdentifier = "imt.stock"
                     content.title = "Đến hạn trả đồ"
                     content.body = "Mở Kho để kiểm tra phiếu mượn và chụp ảnh trả đồ."
                     content.sound = .default
@@ -115,8 +129,38 @@ final class Workspace: UIViewController, WKNavigationDelegate, WKScriptMessageHa
             }
         }
     }
+    func openStock() {
+        loadViewIfNeeded()
+        if let target = URL(string:"?stock=1",relativeTo:base)?.absoluteURL {
+            web.load(URLRequest(url:target))
+        }
+    }
+    private func sendTestAlert() {
+        let center=UNUserNotificationCenter.current()
+        center.requestAuthorization(options:[.alert,.sound]) { allowed,_ in
+            guard allowed else {
+                DispatchQueue.main.async { self.alert("Cho phép thông báo và biểu ngữ trong Cài đặt.") }
+                return
+            }
+            let content=UNMutableNotificationContent()
+            content.title="IMT Management"
+            content.body="Thông báo thử · Chạm để mở Kho."
+            content.sound = .default
+            content.threadIdentifier="imt.stock"
+            center.add(UNNotificationRequest(identifier:"imt.test",content:content,trigger:nil)) { error in
+                if error != nil { DispatchQueue.main.async { self.alert("Chưa gửi được thông báo thử.") } }
+            }
+        }
+    }
     func userContentController(_ controller:WKUserContentController, didReceive message:WKScriptMessage) {
         guard message.frameInfo.isMainFrame, trusted(message.frameInfo.request.url) else { return }
+        if message.name == "IMTAlerts", let action=message.body as? String {
+            if action=="test" {sendTestAlert()}
+            if action=="settings", let url=URL(string:UIApplication.openNotificationSettingsURLString) {
+                UIApplication.shared.open(url)
+            }
+            return
+        }
         if message.name == "IMTReminders", let info = message.body as? [String:Any] {
             reminders(info)
             return

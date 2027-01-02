@@ -1,3 +1,4 @@
+import { usePageState } from "./pageState";
 import { useRefresh } from "./connection";
 import React, { useEffect, useState, useRef } from "react";
 import QRCode from "qrcode";
@@ -329,13 +330,14 @@ export default function Editor({
 }) {
   const path = "docs/" + id;
   const [doc, set] = useState<Doc>(),
-    [index, tab] = useState(0),
+    [index, tab] = usePageState("editor.sheet", 0),
     [modal, show] = useState(""),
     [cell, edit] = useState<Cell>(),
     [offline, warn] = useState(""),
     [info, notify] = useState("");
   const { err, busy, run, setErr } = useJob();
-  const [cards, view] = useState(
+  const [cards, view] = usePageState(
+    "editor.cards",
     () => window.matchMedia("(max-width: 780px)").matches,
   );
   const [target, focus] = useState(0),
@@ -382,6 +384,7 @@ export default function Editor({
       }
       writable.current = allowed;
       if (!next.same && next.rev >= last.current) {
+        tab((previous) => (next.layout[previous] ? previous : 0));
         set(next);
         last.current = next.rev;
       }

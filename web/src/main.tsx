@@ -1,4 +1,10 @@
 /// <reference types="vite/client" />
+import {
+  forgetPage,
+  restorePage,
+  usePageMemory,
+  usePageState,
+} from "./pageState";
 import { Connecting } from "./Connecting";
 import { useRefresh } from "./connection";
 import React, { useEffect, useState, useRef } from "react";
@@ -59,6 +65,7 @@ import { FolderKanban } from "lucide-react";
 import { clearAlarms, refreshAlarms, syncAlarms, Alarm } from "./reminders";
 import "./operations.css";
 import "./projects.css";
+import "./mobile.css";
 import { Clock, Boxes, Wallet, BellRing } from "lucide-react";
 
 type Workspace = { docs: RecordDoc[]; folders: Folder[] };
@@ -644,9 +651,10 @@ function Home({
   const [docs, setDocs] = useState<RecordDoc[]>(initial?.docs || []),
     [folders, setFolders] = useState<Folder[]>(initial?.folders || []),
     [modal, show] = useState(""),
-    [q, search] = useState(""),
-    [state, filter] = useState("all"),
-    [fid, focus] = useState(
+    [q, search] = usePageState("docs.search", ""),
+    [state, filter] = usePageState("docs.status", "all"),
+    [fid, focus] = usePageState(
+      "docs.folder",
       () => sessionStorage.getItem("dir:" + me.id) || "all",
     ),
     [copy, reuse] = useState<RecordDoc>();
@@ -698,7 +706,8 @@ function Home({
     if (
       !waiting &&
       !err &&
-      !["all", "personal", "activity"].includes(fid) &&
+      !activityMode &&
+      !["all", "personal"].includes(fid) &&
       !folders.some((f) => f.id === fid)
     )
       select("all");
@@ -1011,6 +1020,10 @@ function App() {
     [menu, show] = useState(false),
     [change, edit] = useState(false);
   const me = session?.user;
+  usePageMemory(
+    me,
+    ops || (clock ? "clock" : people ? "people" : doc ? "editor" : "docs"),
+  );
   useEffect(() => {
     if (!me || me.reset) return;
     const update = (e: Event) => remind((e as CustomEvent).detail);
@@ -1041,6 +1054,14 @@ function App() {
       .then((result) => {
         if (attempt !== startup.current) return;
         connected.current = true;
+        const screen = restorePage(result.user);
+        if (screen && !pathDoc()) {
+          section(
+            ["stock", "money", "projects"].includes(screen) ? screen : "",
+          );
+          punch(screen === "clock");
+          manage(screen === "people" && result.user.role === "admin");
+        }
         set(result);
       })
       .catch((e) => {
@@ -1054,6 +1075,8 @@ function App() {
     };
     window.addEventListener("online", resume);
     const expire = () => {
+      forgetPage(true);
+      selectShift(undefined);
       startup.current++;
       set((s) => (s ? { ...s, user: null, home: undefined } : s));
       manage(false);
@@ -1079,6 +1102,7 @@ function App() {
     manage(false);
     punch(false);
     show(false);
+    forgetPage();
     history.replaceState({}, "", id ? "/?doc=" + id : "/");
   };
   const logout = async () => {
@@ -1086,6 +1110,7 @@ function App() {
       await api("logout", {});
       navigator.serviceWorker?.controller?.postMessage("clear-notices");
       clearAlarms();
+      forgetPage(true);
       location.replace("/");
     } catch {
       alert("Chưa đăng xuất được. Kiểm tra mạng.");
@@ -1117,7 +1142,7 @@ function App() {
           <button className="plain" onClick={() => go("")}>
             <Brand />
           </button>
-          <nav>
+          <nav aria-label="Điều hướng chính">
             <button
               className={ops === "projects" ? "active" : ""}
               onClick={() => {
@@ -1168,6 +1193,7 @@ function App() {
           </nav>
           <div className="tools38">
             <Notices
+              userId={me.id}
               key={me.id}
               jump={(tab) => {
                 go("");

@@ -4,6 +4,8 @@ import {
   Bell,
   BellRing,
   ChevronRight,
+  X,
+  Settings,
   CheckCheck,
   Send,
   Smartphone,
@@ -28,11 +30,18 @@ function keyBytes(key: string) {
   );
   return Uint8Array.from(b, (c) => c.charCodeAt(0));
 }
-export default function Notices({ jump }: { jump: (t: string) => void }) {
+export default function Notices({
+  jump,
+  userId,
+}: {
+  userId: string;
+  jump: (t: string) => void;
+}) {
   const [open, toggle] = useState(false),
     [feed, set] = useState<Feed>(),
     [notice, show] = useState<Notice>(),
     [status, info] = useState("");
+  const recentKey = "imt.notice." + userId;
   const previous = useRef(""),
     generation = useRef(0);
   const { run, err, busy, setErr } = useJob();
@@ -43,6 +52,12 @@ export default function Notices({ jump }: { jump: (t: string) => void }) {
     (window as any).DatIMTNative ||
     (window as any).webkit?.messageHandlers?.DatIMTNative
   );
+  const androidBridge = (window as any).DatIMTNative;
+  const iosBridge = (window as any).webkit?.messageHandlers?.IMTAlerts;
+  function device(action: string) {
+    if (androidBridge?.alerts) androidBridge.alerts(action);
+    else iosBridge?.postMessage(action);
+  }
   const installed =
     window.matchMedia("(display-mode: standalone)").matches ||
     (navigator as any).standalone;
@@ -58,29 +73,49 @@ export default function Notices({ jump }: { jump: (t: string) => void }) {
     const data: Feed = await api("notices");
     if (generation.current !== n) return;
     set(data);
-    const first = data.rows[0];
+    if (document.hidden) return;
+    const first = data.rows.find((r) => !r.seen);
+    if (!first) {
+      show(undefined);
+      return;
+    }
+    let last = previous.current;
+    try {
+      last = last || sessionStorage.getItem(recentKey) || "";
+    } catch {}
     if (
-      first &&
-      !first.seen &&
-      previous.current &&
-      first.id !== previous.current &&
       !open &&
-      !document.hidden &&
-      !data.linked
-    )
+      first.id !== last &&
+      (!last ||
+        data.rows.findIndex((r) => r.id === last) < 0 ||
+        data.rows.indexOf(first) < data.rows.findIndex((r) => r.id === last))
+    ) {
       show(first);
-    previous.current = first?.id || "empty";
+    }
+    previous.current = first.id;
+    try {
+      sessionStorage.setItem(recentKey, first.id);
+    } catch {}
   }
   useEffect(() => {
-    const t = setTimeout(() => void load().catch(() => {}), 1200);
+    const t = setTimeout(() => void load().catch(() => {}), 650);
     return () => {
       clearTimeout(t);
       generation.current++;
     };
   }, []);
+  useEffect(() => {
+    const pushed = (e: MessageEvent) => {
+      if (e.data?.type === "imt-refresh" && !document.hidden)
+        void load().catch(() => {});
+    };
+    navigator.serviceWorker?.addEventListener("message", pushed);
+    return () =>
+      navigator.serviceWorker?.removeEventListener("message", pushed);
+  }, [open]);
   useRefresh(async () => {
     if (!busy) await load().catch(() => {});
-  }, 45000);
+  }, 15000);
   useEffect(() => {
     if (!notice) return;
     const t = setTimeout(() => show(undefined), 6000);
@@ -137,16 +172,40 @@ export default function Notices({ jump }: { jump: (t: string) => void }) {
         <Bell />
         {unread > 0 && <em>{unread > 9 ? "9+" : unread}</em>}
       </button>
-      {notice && (
-        <button className="toast38" onClick={() => go(notice)}>
-          <img src="/icon-192.png" alt="" />
-          <span>
-            <b>{notice.title}</b>
-            <small>{notice.body}</small>
-          </span>
-          <ChevronRight />
-        </button>
-      )}
+      {notice &&
+        createPortal(
+          <div
+            key={notice.id}
+            className="banner39"
+            role="status"
+            aria-live="polite"
+          >
+            <button className="content39" onClick={() => go(notice)}>
+              <img src="/icon-192.png" alt="" />
+              <span>
+                <span className="meta39">
+                  IMT Management{" "}
+                  <time>
+                    {new Date(notice.created).toLocaleTimeString("vi-VN", {
+                      hour: "2-digit",
+                      minute: "2-digit",
+                    })}
+                  </time>
+                </span>
+                <b>{notice.title}</b>
+                <small>{notice.body}</small>
+              </span>
+            </button>
+            <button
+              className="dismiss39"
+              aria-label="Ẩn thông báo"
+              onClick={() => show(undefined)}
+            >
+              <X />
+            </button>
+          </div>,
+          document.body,
+        )}
       {open &&
         createPortal(
           <Modal title="Thông báo" close={() => toggle(false)}>
@@ -207,6 +266,34 @@ export default function Notices({ jump }: { jump: (t: string) => void }) {
                           : "Đang kiểm tra thiết bị…"}
                 </small>
               )}
+              {(androidBridge?.alerts || iosBridge) && (
+                <div className="row wrap">
+                  <button className="primary" onClick={() => device("test")}>
+                    <BellRing />
+                    Gửi thử trên máy
+                  </button>
+                  <button onClick={() => device("settings")}>
+                    <Settings />
+                    Cài đặt thông báo
+                  </button>
+                </div>
+              )}
+              <button
+                onClick={() => {
+                  toggle(false);
+                  show({
+                    id: "preview",
+                    created: Date.now(),
+                    seen: 1,
+                    kind: "test",
+                    tab: "projects",
+                    title: "Phân công dự án",
+                    body: "Thông báo mẫu · Chạm để mở Dự án.",
+                  });
+                }}
+              >
+                Xem thử biểu ngữ
+              </button>
               {status && <small role="status">{status}</small>}
               <Warn text={err} />
             </div>

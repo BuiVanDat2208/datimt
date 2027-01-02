@@ -15,11 +15,11 @@ from .auth import COOKIE, Model, current, db_for, digest, error, limit, uid
 from .vault import read, seal
 
 router = APIRouter(prefix="/api/notices")
-VERSION = "3.8"
+VERSION = "3.9"
 MESSAGES = {
     "update": (
         "IMT Management " + VERSION,
-        "Đã có Dự án, báo cáo và liên kết phiếu mượn.",
+        "Thanh điều hướng mới, thông báo nổi và giữ trang khi tải lại.",
         "projects",
     ),
     "assignment": (
@@ -183,6 +183,7 @@ def deliver(info, k):
                 vapid_private_key=vapid(),
                 vapid_claims={"sub": "https://datimt-scan-v2.onrender.com"},
                 timeout=6,
+                headers={"Urgency": "high"},
                 ttl=1800,
                 requests_session=session,
             )

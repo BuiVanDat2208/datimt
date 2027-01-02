@@ -1,10 +1,32 @@
-# IMT Management 3.8 · Sổ biên bản dùng chung
+# IMT Management 3.9 · Sổ biên bản dùng chung
 
 [**Mở ứng dụng**](https://datimt-scan-v2.onrender.com/) · [Web](web/) · [Máy chủ](backend/app/) · [Android](Mobile/Android/) · [iOS](Mobile/iOS/) · [Mẫu Excel](backend/templates/)
 
 IMT Management giúp đội kỹ thuật chụp ghi chép viết tay, đối chiếu số liệu do Gemini đọc và điền vào mẫu Excel, Word hoặc PDF. Mỗi công trình có thể có một thư mục riêng với nhiều biên bản. Nhóm dùng chung một cơ sở dữ liệu và cần kết nối Internet khi làm việc trên bản trực tuyến.
 
 > **Đang tìm mã nguồn trên GitHub?** Chọn nhánh [`datimt-scan-v2`](https://github.com/BuiVanDat2208/datimt/tree/datimt-scan-v2). Tên nhánh được giữ từ phiên bản trước để dịch vụ Render tiếp tục dùng đúng nguồn.
+
+## IMT Management 3.9
+
+- [Mở trên web](https://datimt-scan-v2.onrender.com/) hoặc [tải APK Android đã ký](https://github.com/BuiVanDat2208/datimt/releases/download/v3.9.0/IMT_Management_3.9.apk) bằng tài khoản có quyền xem kho. Mã SHA-256 của APK là `d0f29b3a5bc37369971ebb70f0a7fcde8b4b236e9623fcab69c16f5ee5ac99a5`.
+- Trên iPhone, mở web bằng Safari và chọn **Chia sẻ → Thêm vào Màn hình chính** để dùng ngay. Bản IPA đính kèm chưa ký. Cần ký bằng tài khoản Apple và hồ sơ cấp phép phù hợp để cài bản native.
+- **Tải lại** giữ màn hình, bộ lọc và vị trí cuộn trong cùng tab khi tài khoản và vai trò vẫn khớp. App lấy lại dữ liệu từ máy chủ. Hãy lưu trước khi tải lại vì ảnh và thông tin đang nhập dở sẽ mất. Nếu lưu bị gián đoạn, kiểm tra kết quả trước khi thử lại.
+- Thanh điều hướng trên điện thoại nằm dưới cùng. Thông báo mới có biểu ngữ khi đang dùng. Chạm chuông rồi chọn **Xem thử biểu ngữ**. Với APK hoặc IPA mới, thử thêm **Gửi thử trên máy** và kiểm tra **Cài đặt thông báo**. Trên Android hãy cho phép hiện nổi cho kênh nhắc trả đồ nếu máy chỉ hiện biểu tượng. Khi đóng app native, máy chỉ lên lịch nhắc trả đồ. Để nhận tin dự án khi đóng web, bật Web Push trong trình duyệt hỗ trợ hoặc trong ứng dụng web đã thêm vào Màn hình chính trên iPhone. Việc giao tin còn phụ thuộc vào máy chủ, mạng và cài đặt điện thoại.
+- **Chấm công → chọn dự án → Tầng hầm hoặc nơi sóng yếu**. Kiểm tra địa chỉ và chọn tầng hoặc nhập khu vực. Có thể lấy điểm tham chiếu trước khi xuống hầm, lưu tạm tối đa 15 phút trên màn hình này. Phiếu hiển thị nguồn vị trí. Nếu thiếu GPS mới, cần có dự án, địa chỉ, khu vực và người gửi xác nhận. Nếu vị trí thiếu, là điểm tham chiếu hoặc sai số trên 100 m, một quản lý khác phải ghi cách xác minh trước khi duyệt. Cần mạng để gửi ảnh. Không tự xác định được tầng bằng GPS.
+
+### Kiểm thử bản 3.9
+
+- 52 bài kiểm thử máy chủ với PostgreSQL. Chromium kiểm tra giao diện từ 320 đến 1280 px, tách tài khoản, chuyển trang, thông báo, tầng hầm, gián đoạn khi lưu, phục hồi sau mất mạng, đăng xuất và bộ nhớ đệm.
+- Dùng `PYTHONPATH=backend IMT_TEST_USERS=50 python backend/tests/load_local.py` ở thư mục dự án với môi trường Python đã cài thư viện. Mặc định dùng SQLite tạm. Với PostgreSQL chỉ dùng cơ sở dữ liệu trống, tạm thời trên 127.0.0.1 và đặt `TEST_EMPTY_DATABASE=yes`. Tuyệt đối không dùng dữ liệu vận hành.
+- Kết quả trên máy thử PostgreSQL với 50 tài khoản đồng thời, 95% lượt mở trang chủ trong 1,23 giây, truy cập hỗn hợp trong 1,19 giây và ghi ô khác nhau trong 1,64 giây. Kiểm tra lại đủ 50 giá trị. Khi cùng sửa một ô từ cùng giá trị ban đầu, một lượt lưu thành công và 49 xung đột được báo để tránh ghi đè. Cả 50 lần đăng nhập thành công, chậm nhất 27,45 giây. Chưa đo tải thực trên Render, gọi AI đồng thời hoặc kiểm tra thiết bị vật lý.
+
+### Nâng cấp dữ liệu chấm công
+
+Với PostgreSQL đã có bảng chấm công trước 3.9, áp dụng một lần trước khi cập nhật máy chủ. Thay đổi chỉ cho phép ba trường để trống khi mất tín hiệu. Máy chủ kiểm tra đủ bộ tọa độ hoặc yêu cầu xác minh địa điểm. SQLite dùng cho thử nghiệm nên tạo cơ sở dữ liệu trống mới hoặc chuyển cấu trúc bảng trước khi thử.
+
+```sql
+ALTER TABLE public.attendance ALTER COLUMN lat DROP NOT NULL, ALTER COLUMN lng DROP NOT NULL, ALTER COLUMN accuracy DROP NOT NULL;
+```
 
 ## Nhật ký tải lên
 
@@ -47,9 +69,9 @@ Mở [IMT Management](https://datimt-scan-v2.onrender.com/) bằng Chrome trên 
 ### Cài đặt và nhắc hạn
 
 - [Web IMT Management](https://datimt-scan-v2.onrender.com/) hiển thị nhắc quá hạn trong ứng dụng. Mở phiếu đang mượn và nhập tệp lịch .ics để nhận lời nhắc từ ứng dụng lịch. Nếu trả sớm, cần xóa lịch đã nhập.
-- [Android 3.8 đã ký](https://github.com/BuiVanDat2208/datimt/releases/download/v3.8.0/IMT_Management_3.8.apk) cập nhật được từ APK 3.5 cùng chữ ký. SHA-256 `13846b56a5ae7bd25515addab2c21be93913428b73936755a93ffb61c30f6901`.
-- [Bản iOS chưa ký](https://github.com/BuiVanDat2208/datimt/releases/tag/v3.8.0) cần ký bằng tài khoản Apple phù hợp trước khi cài. Có thể dùng web trên Safari ngay.
-- Bản cài 3.8 đặt lịch cục bộ trên điện thoại. Cho phép thông báo khi mượn hoặc mở phiếu và bấm **Bật nhắc trên máy**. Khi trả trên thiết bị khác, mở lại ứng dụng để đồng bộ. Đăng xuất xóa lịch trên thiết bị. Android nhắc lại theo ngày và có thể bị hệ điều hành trì hoãn. iOS lên lịch tối đa 60 thông báo gần nhất cho tối đa ba lần mỗi phiếu sau mỗi lần đồng bộ.
+- [Android 3.9 đã ký](https://github.com/BuiVanDat2208/datimt/releases/download/v3.9.0/IMT_Management_3.9.apk) cập nhật được từ APK 3.5 cùng chữ ký. SHA-256 `d0f29b3a5bc37369971ebb70f0a7fcde8b4b236e9623fcab69c16f5ee5ac99a5`.
+- [Bản iOS chưa ký](https://github.com/BuiVanDat2208/datimt/releases/tag/v3.9.0) cần ký bằng tài khoản Apple phù hợp trước khi cài. Có thể dùng web trên Safari ngay.
+- Bản cài 3.9 đặt lịch cục bộ trên điện thoại. Cho phép thông báo khi mượn hoặc mở phiếu và bấm **Bật nhắc trên máy**. Khi trả trên thiết bị khác, mở lại ứng dụng để đồng bộ. Đăng xuất xóa lịch trên thiết bị. Android nhắc lại theo ngày và có thể bị hệ điều hành trì hoãn. iOS lên lịch tối đa 60 thông báo gần nhất cho tối đa ba lần mỗi phiếu sau mỗi lần đồng bộ.
 
 ### Triển khai an toàn
 
@@ -77,7 +99,7 @@ Mở [IMT Management](https://datimt-scan-v2.onrender.com/) bằng Chrome trên 
 ## Chấm công nhóm và ghi nhận lỗi máy
 
 - Trong biên bản, mở **Ảnh lỗi máy**, chọn dòng nếu bảng hỗ trợ, kiểm tra mã máy, thêm ảnh và mô tả rồi bấm **Lưu lỗi vào biên bản**. Ứng dụng giữ ảnh kèm tên người gửi và thời gian trong lịch sử biên bản. Khi dòng có một cột ghi chú phù hợp và còn đủ chỗ, nội dung sẽ nối vào ô đó. Bản xuất Excel, Word và PDF có phụ lục ảnh lỗi. Mọi người có quyền xem biên bản có thể xem ảnh này.
-- Mở **Chấm công**, chọn **Vào ca** hoặc **Ra ca**, nhập công trình và chụp nhóm sau khi mọi người đồng ý. Cho phép camera và vị trí. Hệ thống lưu ảnh, người gửi, GPS kèm sai số và giờ máy chủ nhận ảnh. Giờ hiển thị theo Việt Nam. Vị trí do thiết bị cung cấp, quản trị cần đối chiếu với ảnh khi duyệt.
+- Mở **Chấm công**, chọn **Vào ca** hoặc **Ra ca**, nhập công trình và chụp nhóm sau khi mọi người đồng ý. Cho phép camera và vị trí. Hệ thống lưu ảnh, người gửi, vị trí kèm nguồn, sai số nếu có và giờ máy chủ nhận ảnh. Giờ hiển thị theo Việt Nam. Vị trí do thiết bị cung cấp, quản trị cần đối chiếu với ảnh khi duyệt.
 - Gemini chỉ nhận ảnh đã bỏ siêu dữ liệu để đếm người. Tọa độ và thời gian lưu riêng, ứng dụng không nhận dạng khuôn mặt. Tránh chèn chữ tọa độ trực tiếp lên ảnh. Người chụp chọn tên từng nhân viên có mặt và bấm **Gửi duyệt** trong 60 phút. Ghi lý do nếu số tên khác số AI đếm hoặc AI không đếm được. Nhân viên xem phiếu mình gửi. Quản trị kiểm tra ảnh, danh sách và duyệt hoặc từ chối.
 - **Đọc kỹ** kiểm tra theo cột, phóng to chi tiết và hiển thị các giá trị đọc khác nhau để đối chiếu. Khi đọc một ảnh bảng, app mặc định dùng tối đa 3 lượt AI. Với nhiều ảnh, mặc định 2 lượt mỗi ảnh. Mỗi lần đếm người dùng tối đa 2 lượt. Hãy kiểm tra các ô thiếu, cảnh báo và số đo trước khi xác nhận.
 
@@ -98,7 +120,7 @@ Khi nâng cấp PostgreSQL với tài khoản chạy ứng dụng chỉ có quy�
 - Hỗ trợ bảng lặp của mẫu VRV/VRF, nghiệm thu, nhật ký hiện trường, kiểm tra chất lượng và phiếu nhập kho. Mẫu Excel có bố cục hoặc công thức riêng có thể cần thêm dòng trống trong mẫu gốc. Word và PDF vẫn điền theo vị trí.
 - Trên điện thoại, chọn **Từng dòng** để xem số đo, chạm một thẻ để xem đủ các cột. Chọn **Bảng Excel** để xem toàn trang. Quản trị viên xem lại từng ảnh và kết quả tại **Nhật ký tải lên**. AI có thể đọc sai chữ hoặc số đo, hãy đối chiếu trước khi chốt.
 
-[**Cài bản 3.8 cho điện thoại**](https://github.com/BuiVanDat2208/datimt/releases/tag/v3.8.0) · Cập nhật APK trên Android để chấm công bằng GPS.
+[**Cài bản 3.9 cho điện thoại**](https://github.com/BuiVanDat2208/datimt/releases/tag/v3.9.0) · Cập nhật APK trên Android để chấm công bằng GPS.
 
 ## Cập nhật 3.1
 
@@ -259,10 +281,10 @@ Cần JDK 21, Android SDK Platform 35, Build Tools 35.0.0, Python 3 và Bash. Đ
 bash Mobile/Android/build.sh
 ```
 
-Tập lệnh tạo `Mobile/Android/IMT_Management_3.8.apk` và kiểm tra chữ ký. Dùng cùng khóa ký khi phát hành bản cập nhật cho người đã cài APK.
+Tập lệnh tạo `Mobile/Android/IMT_Management_3.9.apk` và kiểm tra chữ ký. Dùng cùng khóa ký khi phát hành bản cập nhật cho người đã cài APK.
 
 ### iPhone và iPad từ iOS 16
 
-Mở [DatIMT.xcodeproj](Mobile/iOS/DatIMT.xcodeproj/) bằng Xcode trên macOS. Chọn **Signing & Capabilities → Team**, đặt Bundle Identifier phù hợp rồi chạy trên thiết bị. Cần ký với tài khoản Apple phù hợp để phân phối. [Trang phát hành](https://github.com/BuiVanDat2208/datimt/releases/tag/v3.8.0) có mã nguồn và IPA chưa ký.
+Mở [DatIMT.xcodeproj](Mobile/iOS/DatIMT.xcodeproj/) bằng Xcode trên macOS. Chọn **Signing & Capabilities → Team**, đặt Bundle Identifier phù hợp rồi chạy trên thiết bị. Cần ký với tài khoản Apple phù hợp để phân phối. [Trang phát hành](https://github.com/BuiVanDat2208/datimt/releases/tag/v3.9.0) có mã nguồn và IPA chưa ký.
 
 Trước khi triển khai rộng, thử chụp ảnh, xoay ảnh, lưu tệp và chia sẻ trên thiết bị thật của nhóm.

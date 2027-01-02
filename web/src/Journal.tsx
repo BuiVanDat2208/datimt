@@ -1,3 +1,4 @@
+import { usePageState } from "./pageState";
 import { useState, useEffect, useRef } from "react";
 import {
   BarChart3,
@@ -189,17 +190,17 @@ export default function Journal({
   inspect: (e: EventRow) => void;
   go: (doc: string) => void;
 }) {
-  const [demo, toggle] = useState(false),
-    [by, group] = useState<By>("project"),
+  const [demo, toggle] = usePageState("journal.demo", false),
+    [by, group] = usePageState<By>("journal.by", "project"),
     [teams, assign] = useState(false);
-  const [params, set] = useState(blank),
-    [page, turn] = useState(1),
-    [names, name] = useState({ ...blank });
+  const [params, set] = usePageState("journal.filters", blank),
+    [page, turn] = usePageState("journal.page", 1),
+    [names, name] = usePageState("journal.labels", { ...blank });
   const [data, show] = useState<Response>(),
     [error, warn] = useState(""),
     [waiting, wait] = useState(true);
-  const [more, expand] = useState(false),
-    [dates, filters] = useState(false);
+  const [more, expand] = usePageState("journal.expanded", false),
+    [dates, filters] = usePageState("journal.dates", false);
   const sequence = useRef(0),
     top = useRef<HTMLDivElement>(null);
   const key = new URLSearchParams({

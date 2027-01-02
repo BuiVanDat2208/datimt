@@ -77,12 +77,17 @@ self.addEventListener("push", (event) => {
     ? data.tab
     : "projects";
   event.waitUntil(
-    self.registration.showNotification(data?.title || "IMT Management", {
-      body: data?.body || "Mở IMT để xem thông báo mới.",
-      icon: "/icon-192.png",
-      lang: "vi",
-      data: { tab },
-    }),
+    Promise.all([
+      self.registration.showNotification(data?.title || "IMT Management", {
+        body: data?.body || "Mở IMT để xem thông báo mới.",
+        icon: "/icon-192.png",
+        lang: "vi",
+        data: { tab },
+      }),
+      self.clients.matchAll({ type: "window" }).then((windows) => {
+        for (const w of windows) w.postMessage({ type: "imt-refresh" });
+      }),
+    ]),
   );
 });
 self.addEventListener("notificationclick", (event) => {
