@@ -17,6 +17,11 @@ type Suggestion = {
   selected: boolean;
   prior?: string;
   missing?: boolean;
+  source?: string;
+  target?: string;
+  identity?: string;
+  alternative?: string;
+  sourceRow?: number;
 };
 type Props = {
   path: string;
@@ -27,6 +32,7 @@ type Props = {
     values: Record<string, string>,
     before: Record<string, string>,
     event: string,
+    reviewed: boolean,
   ) => Promise<void>;
 };
 async function reduce(file: File) {
@@ -63,6 +69,8 @@ type Item = {
   note?: string;
   error?: string;
   done?: boolean;
+  byLabel?: boolean;
+  unmatched?: string[];
 };
 function Thumbnail({ item }: { item: Item }) {
   const ref = useRef<HTMLImageElement>(null);
@@ -85,7 +93,7 @@ function Thumbnail({ item }: { item: Item }) {
 export default function Scan({ path, index, s, close, save }: Props) {
   const [queue, setQueue] = useState<Item[]>([]),
     [pos, select] = useState(0),
-    [verify, toggle] = useState(!!s.fixed.A1?.includes("VRV/VRF")),
+    [verify, toggle] = useState(true),
     [append, mode] = useState(!!s.table),
     [instruction, ask] = useState(""),
     [stage, setStage] = useState(""),
@@ -224,6 +232,7 @@ export default function Scan({ path, index, s, close, save }: Props) {
           f.set("compare", "true");
           f.set("append", String(append));
           f.set("verify", String(verify));
+          f.set("by_label", String(verify));
           f.set("angle", String(entry.angle));
           f.set("instruction", instruction);
           const result = await api(path + "/scan", f);
@@ -234,7 +243,9 @@ export default function Scan({ path, index, s, close, save }: Props) {
               value: "",
               confidence: "low",
               missing: true,
-              reason: "AI chưa đọc được. Hãy bổ sung nếu có.",
+              target: result.labels?.[key],
+              reason:
+                "Chưa có số liệu tương ứng. Chỉ bổ sung nếu thấy trên ảnh.",
             })),
           ];
           const number = (key: string) => Number(key.match(/\d+$/)?.[0] || 0);
@@ -254,6 +265,8 @@ export default function Scan({ path, index, s, close, save }: Props) {
             );
           patch(i, {
             event: result.event,
+            byLabel: result.byLabel,
+            unmatched: result.unmatched,
             list: suggestions,
             error: "",
             note:
@@ -438,6 +451,7 @@ export default function Scan({ path, index, s, close, save }: Props) {
                       event: undefined,
                       notice: "",
                       note: "",
+                      unmatched: [],
                     });
                     confirmSave("");
                   }}
@@ -454,6 +468,15 @@ export default function Scan({ path, index, s, close, save }: Props) {
           )}
           {(!event || pending > 0) && (
             <>
+              {verify && (
+                <div className="tip">
+                  <b>Ghép theo tên thông số</b>
+                  <small>
+                    Ảnh và mẫu có thể khác thứ tự cột. Kiểm tra mã thiết bị và
+                    đơn vị trước khi lưu.
+                  </small>
+                </div>
+              )}
               <details>
                 <summary>Tuỳ chọn nhận diện</summary>
                 <label>
@@ -472,7 +495,7 @@ export default function Scan({ path, index, s, close, save }: Props) {
                     disabled={busy}
                     onChange={(e) => toggle(e.target.checked)}
                   />
-                  Đọc hai lần để đối chiếu
+                  Ghép theo nhãn và đơn vị · Đọc hai lần
                 </label>
               </details>
               <small>
@@ -514,6 +537,14 @@ export default function Scan({ path, index, s, close, save }: Props) {
                 </div>
               )}
               {item?.note && <small>{item.note}</small>}
+              {!!item?.unmatched?.length && (
+                <details className="tip" open>
+                  <summary>{item.unmatched.length} mục chưa ghép được</summary>
+                  {item.unmatched.map((x, i) => (
+                    <small key={i}>{x}</small>
+                  ))}
+                </details>
+              )}
               {!file && (
                 <div className="empty">
                   <ScanLine />
@@ -532,7 +563,7 @@ export default function Scan({ path, index, s, close, save }: Props) {
                           (x) => x.missing && !x.value.trim() && !x.prior,
                         ).length
                       }{" "}
-                      ô cần bổ sung
+                      ô chưa có số liệu
                     </b>
                     {append && (
                       <small>
@@ -564,12 +595,16 @@ export default function Scan({ path, index, s, close, save }: Props) {
                           change(
                             list.map((x) => ({
                               ...x,
-                              selected: !x.prior && !!x.value.trim(),
+                              selected:
+                                x.selected ||
+                                (!x.prior &&
+                                  x.confidence === "high" &&
+                                  !!x.value.trim()),
                             })),
                           )
                         }
                       >
-                        Chọn tất cả ô trống có kết quả
+                        Chọn ô trống có độ tin cậy cao
                       </button>
                       <button
                         disabled={busy}
@@ -599,8 +634,19 @@ export default function Scan({ path, index, s, close, save }: Props) {
                               update(i, { selected: e.target.checked })
                             }
                           />
-                          {c.key} · {describe(s, c.key)}
+                          {c.key} · {c.target || describe(s, c.key)}
                         </label>
+                        {c.source && (
+                          <small>
+                            Ảnh{c.sourceRow ? " · dòng " + c.sourceRow : ""}
+                            {c.identity ? " · " + c.identity : ""} · {c.source}
+                          </small>
+                        )}
+                        {c.alternative && (
+                          <small>
+                            Kết quả khác · <b>{c.alternative}</b>
+                          </small>
+                        )}
                         {c.prior && (
                           <small>
                             Đang có <b>{c.prior}</b> ·{" "}
@@ -645,7 +691,8 @@ export default function Scan({ path, index, s, close, save }: Props) {
                       ).length;
                       if (
                         !confirming &&
-                        (skipped ||
+                        (item.byLabel ||
+                          skipped ||
                           overwrite ||
                           list.some(
                             (c) => c.selected && c.confidence !== "high",
@@ -658,7 +705,7 @@ export default function Scan({ path, index, s, close, save }: Props) {
                             overwrite +
                             " ô cũ. Còn " +
                             skipped +
-                            " ô trong danh sách chưa điền. Bạn đã đối chiếu các ô màu vàng với ảnh?",
+                            " ô trong danh sách chưa chọn. Hãy kiểm tra mã thiết bị, đơn vị và số đo với ảnh trước khi lưu.",
                         );
                         return;
                       }
@@ -676,6 +723,7 @@ export default function Scan({ path, index, s, close, save }: Props) {
                               .map((c) => [c.key, c.prior || ""]),
                           ),
                           event,
+                          !!confirming,
                         );
                         next();
                       });

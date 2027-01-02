@@ -13,7 +13,7 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import Field
 
-from . import auth, continuation, forms, orient, pdf_forms, vision
+from . import auth, continuation, forms, matching, orient, pdf_forms, vision
 from .auth import Model, admin, current, db_for, error, uid
 from .db import Database
 
@@ -173,7 +173,7 @@ def owner(d):
 
 @app.get("/api/health")
 def health():
-    return {"status": "ok", "version": "3.2"}
+    return {"status": "ok", "version": "3.3"}
 
 
 @app.get("/api/templates")
@@ -445,6 +445,7 @@ def add_row(did: str, body: AddRow, u=Depends(current), db=Depends(db_for)):
 
 
 class Patch(Model):
+    reviewed: bool = False
     rows: int | None = None
     sheet: int
     values: dict[str, str] = Field(min_length=1, max_length=800)
@@ -474,6 +475,8 @@ def edit(did: str, body: Patch, u=Depends(current), db=Depends(db_for)):
             if not audit or audit["revision"] is not None or body.source != "ai":
                 error(409, "Lượt đọc không còn hợp lệ. Hãy mở lại biên bản.")
             proposal = json.loads(audit["proposal"])
+            if proposal.get("byLabel") and not body.reviewed:
+                error(422, "Cần đối chiếu ảnh và xác nhận trước khi lưu.")
             allowed = {x["key"] for x in proposal["cells"]} | set(
                 proposal.get("missing", [])
             )
@@ -693,6 +696,7 @@ def scan(
     sheet: int = Form(0),
     angle: int = Form(0),
     verify: bool = Form(False),
+    by_label: bool = Form(False),
     camera: bool = Form(False),
     compare: bool = Form(False),
     append: bool = Form(False),
@@ -721,7 +725,7 @@ def scan(
     if angle not in (0, 90, 180, 270):
         error(422, "Góc xoay không hợp lệ.")
     quota(db, u)
-    if verify:
+    if verify or by_label:
         quota(db, u)
     data = upload(file)
     name = file.filename.lower()
@@ -751,15 +755,27 @@ def scan(
         )
     try:
         with vision.GATE:
-            result = vision.suggest(
-                s,
-                {} if compare else previous,
-                data,
-                name,
-                angle,
-                instruction,
-                verify,
-            )
+            if by_label:
+                result = matching.match(
+                    s,
+                    {} if compare else previous,
+                    data,
+                    name,
+                    angle,
+                    instruction,
+                    append,
+                    previous,
+                )
+            else:
+                result = vision.suggest(
+                    s,
+                    {} if compare else previous,
+                    data,
+                    name,
+                    angle,
+                    instruction,
+                    verify,
+                )
         with db.tx() as t:
             entry(t, did, u, True, metadata=True)
     except Exception:
