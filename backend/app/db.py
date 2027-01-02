@@ -49,6 +49,10 @@ CREATE TABLE IF NOT EXISTS scan_events (
  id TEXT PRIMARY KEY, doc TEXT NOT NULL REFERENCES documents(id), actor TEXT NOT NULL REFERENCES people(id),
  created BIGINT NOT NULL, kind TEXT NOT NULL, page_no INTEGER NOT NULL, outcome TEXT NOT NULL, proposed INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS scan_reviews (
+ event TEXT PRIMARY KEY REFERENCES scan_events(id) ON DELETE CASCADE,
+ photo BYTEA, proposal TEXT NOT NULL, applied TEXT, revision INTEGER
+);
 CREATE INDEX IF NOT EXISTS scans_by_doc ON scan_events(doc,created);
 CREATE INDEX IF NOT EXISTS docs_in_folder ON document_folder(folder)
 """
@@ -111,6 +115,7 @@ class Database:
                         "documents",
                         "grants_doc",
                         "history",
+                        "scan_reviews",
                     ):
                         tx.run(f"SELECT 1 FROM {table} LIMIT 0")
                     return
