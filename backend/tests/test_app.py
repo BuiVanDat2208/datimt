@@ -447,3 +447,47 @@ def test_append_multiple_images(clients, monkeypatch, name):
     assert (
         a.post(path + "/row", json={"sheet": 0, "rev": doc["rev"]}).status_code == 409
     )
+
+
+def test_cross_layout_confirm(clients, monkeypatch):
+    a = clients[0]
+    path = (
+        "/api/docs/"
+        + ok(
+            a.post(
+                "/api/docs", data={"title": "Check", "template": "warehouse_receipt"}
+            )
+        )["id"]
+    )
+    from app import matching
+
+    monkeypatch.setattr(
+        matching,
+        "read",
+        lambda *args: dict(
+            rows=[
+                dict(
+                    record=1,
+                    identity="",
+                    fields=[
+                        dict(source="Số lượng", target="E", value="3", certain=True)
+                    ],
+                )
+            ]
+        ),
+    )
+    scan = ok(
+        a.post(
+            path + "/scan",
+            data={"by_label": "true", "append": "true"},
+            files={"file": ("scan.jpg", b"test")},
+        )
+    )
+    assert scan["cells"][0]["key"] == "D8"
+    patch_body = dict(
+        sheet=0, event=scan["event"], source="ai", before={"D8": ""}, values={"D8": "3"}
+    )
+    assert a.patch(path, json=patch_body).status_code == 422
+    assert ok(a.get(path))["entries"] == {}
+    ok(a.patch(path, json={**patch_body, "reviewed": True}))
+    assert ok(a.get(path))["entries"]["0"]["D8"] == "3"

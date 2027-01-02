@@ -1084,6 +1084,7 @@ if ("serviceWorker" in navigator)
 
 type Snapshot = {
   proposal: {
+    unmatched?: string[];
     append?: boolean;
     destination?: number[];
     cells?: {
@@ -1091,6 +1092,10 @@ type Snapshot = {
       value: string;
       reason: string;
       confidence: string;
+      source?: string;
+      target?: string;
+      identity?: string;
+      alternative?: string;
     }[];
     before?: Record<string, string>;
     missing?: string[];
@@ -1188,6 +1193,14 @@ function Audit({
               />
               Chỉ hiện ô cần kiểm tra
             </label>
+            {!!data.proposal.unmatched?.length && (
+              <details>
+                <summary>Mục chưa ghép</summary>
+                {data.proposal.unmatched.map((x, i) => (
+                  <small key={i}>{x}</small>
+                ))}
+              </details>
+            )}
             <div className="auditlist">
               <div className="auditrow heading">
                 <b>Ô</b>
@@ -1216,6 +1229,15 @@ function Audit({
                     <span>{ai || "—"}</span>
                     <span>{saved || "—"}</span>
                     <span>{now || "—"}</span>
+                    {item?.source && (
+                      <small>
+                        {item.identity ? item.identity + " · " : ""}
+                        {item.source} → {item.target}
+                        {item.alternative
+                          ? " · Lượt khác " + item.alternative
+                          : ""}
+                      </small>
+                    )}
                     {prior && <small>Trước lượt đọc · {prior}</small>}
                     {item?.confidence !== "high" && item?.reason && (
                       <small>{item.reason}</small>

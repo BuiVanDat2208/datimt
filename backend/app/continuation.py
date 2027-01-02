@@ -39,7 +39,7 @@ def table(s, values):
         )
         if not head:
             return None
-        start = head + 1
+        start = head + s["spans"].get(f"A{head}", [1, 1])[0]
     fields = set(s["fields"])
     columns = [re.sub(r"\d+$", "", k) for k in s["fields"] if row(k) == start]
     if len(columns) < 2:
@@ -60,7 +60,13 @@ def table(s, values):
         end=end,
         next=last + 1,
         columns=columns,
-        numbered=f.get("A" + str(start)) == "1" or f.get("A" + str(start - 1)) == "STT",
+        numbered=f.get("A" + str(start)) == "1"
+        or f.get("A" + str(start - 1)) == "STT"
+        or any(
+            f.get(f"A{n}", "").strip().upper() in {"STT", "SỐ TT", "TT"}
+            and n + s["spans"].get(f"A{n}", [1, 1])[0] == start
+            for n in range(1, start)
+        ),
     )
 
 

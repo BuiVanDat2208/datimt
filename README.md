@@ -1,10 +1,17 @@
-# DatIMT 3.2 · Sổ biên bản dùng chung
+# DatIMT 3.3 · Sổ biên bản dùng chung
 
 [**Mở ứng dụng**](https://datimt-scan-v2.onrender.com/) · [Web](web/) · [Máy chủ](backend/app/) · [Android](Mobile/Android/) · [iOS](Mobile/iOS/) · [Mẫu Excel](backend/templates/)
 
 DatIMT giúp đội kỹ thuật chụp ghi chép viết tay, đối chiếu số liệu do Gemini đọc và điền vào mẫu Excel, Word hoặc PDF. Mỗi công trình có thể có một thư mục riêng với nhiều biên bản. Nhóm dùng chung một cơ sở dữ liệu và cần kết nối Internet khi làm việc trên bản trực tuyến.
 
 > **Đang tìm mã nguồn trên GitHub?** Chọn nhánh [`datimt-scan-v2`](https://github.com/BuiVanDat2208/datimt/tree/datimt-scan-v2). Tên nhánh được giữ từ phiên bản trước để dịch vụ Render tiếp tục dùng đúng nguồn.
+
+## Đọc ảnh khác mẫu · 3.3
+
+- **Chụp / đọc AI** mặc định bật **Ghép theo nhãn và đơn vị**. Mỗi tệp dùng hai lượt Gemini. Máy chủ đối chiếu tên trường, nhóm trước và sau, đơn vị và mã thiết bị khi có. Mỗi đề xuất cho biết nhãn trên ảnh và trường đích.
+- Nếu các lượt đọc khác nhau hoặc mã thiết bị chưa rõ, kiểm tra từng ô màu vàng. Nút chọn hàng loạt chỉ thêm các ô trống có độ tin cậy cao. Ứng dụng liệt kê giá trị không ghép được và yêu cầu xác nhận trước khi ghi. Không tự đổi đơn vị. Không điền phỏng đoán nếu phiếu nguồn không có thông tin.
+- Với bảng lặp Excel, chọn **Nối tiếp** để thêm bản ghi mới. Khi chọn **Đối chiếu và sửa**, nếu cột thiết bị có một mã khớp duy nhất, app đối chiếu theo dòng chứa mã đó. Dùng tiêu đề rõ ràng, tách riêng trước và sau, ghi đơn vị trong nhãn và đặt tên trường Word hoặc PDF.
+- Chế độ hai lượt vẫn có thể đọc sai cùng một ký tự. Đối chiếu số thập phân và mã trước khi chốt. Phiên bản web và máy chủ 3.3 dùng được trong ứng dụng điện thoại 3.2 khi mở lại.
 
 ## Nối dòng và đọc nhiều ảnh
 

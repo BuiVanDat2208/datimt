@@ -433,6 +433,7 @@ export default function Editor({
     values: Record<string, string>,
     initial?: Record<string, string>,
     event?: string,
+    reviewed = false,
   ) {
     try {
       const receipt = await api(
@@ -441,6 +442,7 @@ export default function Editor({
           sheet: index,
           rows: rowEdit?.rows ?? cell?.rows ?? s.rows,
           event,
+          reviewed,
           values,
           before:
             initial ||
