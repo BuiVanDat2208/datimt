@@ -147,11 +147,17 @@ class Database:
                 )["allowed"]:
                     # Validate all relations in a single round trip, without reading team data.
                     tables = (
+                        "notices",
+                        "upload_teams",
+                        "push_devices",
                         "supervisors",
                         "op_history",
                         "tickets",
                         "assets",
                         "op_images",
+                        "project_info",
+                        "loan_projects",
+                        "project_reports",
                         "people",
                         "sessions",
                         "limits",

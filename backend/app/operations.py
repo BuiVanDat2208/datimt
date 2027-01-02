@@ -6,6 +6,7 @@ from typing import Literal
 from fastapi import APIRouter, Depends, File, Form, Response, UploadFile
 from pydantic import Field, ValidationError
 
+from . import notices
 from .auth import Model, audit, current, db_for, error, limit, manager, uid
 from .fieldwork import clean, jpeg, now
 from .vault import read, seal
@@ -128,6 +129,8 @@ def create(t, u, tid, kind, details, photo, project=None, asset=None, due=None):
         error(409, "Phiếu đã được gửi. Hãy làm mới danh sách.")
     if photo:
         evidence(t, tid, kind, photo)
+    if kind != "loan":
+        notices.leaders(t, u["id"], "money")
     audit(t, tid, u, kind)
     return dict(id=tid, state=state, due=due)
 
@@ -135,6 +138,7 @@ def create(t, u, tid, kind, details, photo, project=None, asset=None, due=None):
 @router.post("/loan")
 def borrow(
     id: str = Form(pattern=r"^[a-f0-9]{24}$"),
+    project: str = Form("", max_length=24),
     asset: str = Form(max_length=24),
     qty: int = Form(ge=1, le=100000),
     due: int = Form(),
@@ -146,6 +150,8 @@ def borrow(
     limit(db, "stock:" + u["id"], 60, 3600)
     photo = jpeg(file)
     with db.tx(True) as t:
+        if project:
+            ensure(t, u, project, True)
         # Serialize checkouts without granting runtime UPDATE access to the catalog.
         # SQLite already holds BEGIN IMMEDIATE. PostgreSQL releases this lock at commit.
         if t.pg:
@@ -158,7 +164,7 @@ def borrow(
         info = read("stock:" + asset, row["details"])
         if qty + taken(t, asset).get(asset, 0) > info["stock"]:
             error(409, "Không đủ số lượng trong kho. Hãy làm mới danh sách.")
-        return create(
+        result = create(
             t,
             u,
             id,
@@ -168,6 +174,33 @@ def borrow(
             asset=asset,
             due=due,
         )
+        if project:
+            bind_loan(t, u, id, project)
+        return result
+
+
+def bind_loan(t, u, tid, project):
+    if not t.one(
+        """INSERT INTO loan_projects(ticket,project,actor,created) VALUES(?,?,?,?)
+                    ON CONFLICT DO NOTHING RETURNING ticket""",
+        (tid, project, u["id"], now()),
+    ):
+        error(409, "Phiếu đã gắn dự án. Hãy tải lại.")
+    audit(t, tid, u, "link")
+
+
+class Binding(Model):
+    project: str = Field(pattern=r"^[a-f0-9]{24}$")
+
+
+@router.post("/{tid}/link")
+def attach_loan(tid: str, body: Binding, u=Depends(manager), db=Depends(db_for)):
+    with db.tx(True) as t:
+        ensure(t, u, body.project)
+        if not t.one("SELECT id FROM tickets WHERE id=? AND kind='loan'", (tid,)):
+            error(404, "Không có phiếu mượn.")
+        bind_loan(t, u, tid, body.project)
+    return {"ok": True}
 
 
 @router.post("/money")
@@ -214,6 +247,7 @@ def give_back(
         if not row:
             error(409, "Không có phiếu đang mượn của bạn.")
         evidence(t, tid, "return", photo)
+        notices.leaders(t, u["id"], "return")
         audit(t, tid, u, "return")
     return {"ok": True}
 
@@ -236,6 +270,9 @@ def review(tid: str, body: Review, u=Depends(manager), db=Depends(db_for)):
         t.run(
             "UPDATE tickets SET state=?,reviewer=?,reviewed=?,feedback=? WHERE id=?",
             (state, u["id"], now(), seal("feedback:" + tid, note), tid),
+        )
+        notices.notify(
+            t, r["actor"], "returned" if r["state"] == "returning" else "paid"
         )
         audit(t, tid, u, state)
     return {"state": state}
@@ -294,6 +331,7 @@ def board(
 ):
     with db.tx() as t:
         result = {"assets": [], "projects": [], "summary": []}
+        result["projects"] = projects(t, u)
         args = []
         if mode == "stock":
             used = taken(t)
@@ -303,8 +341,13 @@ def board(
                     dict(id=a["id"], **info, left=info["stock"] - used.get(a["id"], 0))
                 )
             clause = "a.asset IS NOT NULL"
+            if project == "none":
+                clause += " AND lp.project IS NULL"
+            elif project:
+                ensure(t, u, project)
+                clause += " AND lp.project=?"
+                args.append(project)
         else:
-            result["projects"] = projects(t, u)
             if project:
                 ensure(t, u, project)
             totals = {
@@ -320,6 +363,10 @@ def board(
         if not lead(u):
             clause += " AND a.actor=?"
             args.append(u["id"])
+        if mode == "money" and project:
+            clause += " AND a.project=?"
+            args.append(project)
+            totals = {k: v for k, v in totals.items() if k == project}
         if mode == "money":
             for r in t.all(
                 "SELECT a.id,a.kind,a.project,a.state,a.details FROM tickets a WHERE "
@@ -337,18 +384,20 @@ def board(
                         "amount"
                     ]
             result["summary"] = list(totals.values())
-            if project:
-                clause += " AND a.project=?"
-                args.append(project)
         data = t.all(
-            """SELECT a.id,a.actor,a.created,a.project,f.name AS project_name,a.kind,a.state,a.due,a.details,a.reviewed,a.feedback,
-          p.name AS author,q.name AS reviewer FROM tickets a JOIN people p ON p.id=a.actor LEFT JOIN folders f ON f.id=a.project LEFT JOIN people q ON q.id=a.reviewer
+            """SELECT a.id,a.actor,a.created,COALESCE(a.project,lp.project) AS project,f.name AS project_name,a.kind,a.state,a.due,a.details,a.reviewed,a.feedback,
+          p.name AS author,q.name AS reviewer FROM tickets a JOIN people p ON p.id=a.actor LEFT JOIN loan_projects lp ON lp.ticket=a.id LEFT JOIN folders f ON f.id=COALESCE(a.project,lp.project) LEFT JOIN people q ON q.id=a.reviewer
           WHERE """
             + clause
             + """ ORDER BY CASE WHEN a.state IN ('returning','pending') THEN 0 WHEN a.state='out' THEN 1 ELSE 2 END, a.created DESC,a.id LIMIT 41 OFFSET ?""",
             (*args, max(0, offset)),
         )
+    allowed = {p["id"] for p in result["projects"]}
     for a in data[:40]:
+        # A removed member still needs to return their own tools.
+        if a["project"] not in allowed and not lead(u):
+            a["project"] = None
+            a["project_name"] = None
         a.update(read("ticket:" + a["id"], a.pop("details")))
         value = a.pop("feedback")
         a["reason"] = read("feedback:" + a["id"], value) if value else ""

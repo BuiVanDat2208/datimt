@@ -64,3 +64,40 @@ self.addEventListener("fetch", (event) => {
     })(),
   );
 });
+
+// Every Web Push results in a visible notification. Only allow known app destinations.
+self.addEventListener("push", (event) => {
+  let data = {};
+  try {
+    data = event.data.json();
+  } catch {}
+  const tab = ["projects", "docs", "stock", "money", "clock"].includes(
+    data?.tab,
+  )
+    ? data.tab
+    : "projects";
+  event.waitUntil(
+    self.registration.showNotification(data?.title || "IMT Management", {
+      body: data?.body || "Mở IMT để xem thông báo mới.",
+      icon: "/icon-192.png",
+      lang: "vi",
+      data: { tab },
+    }),
+  );
+});
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const tab = event.notification.data?.tab;
+  const target = new URL("/", self.location.origin);
+  if (["projects", "docs", "stock", "money", "clock"].includes(tab))
+    target.searchParams.set("tab", tab);
+  event.waitUntil(self.clients.openWindow(target.href));
+});
+self.addEventListener("message", (event) => {
+  if (event.data === "clear-notices")
+    event.waitUntil(
+      self.registration
+        .getNotifications()
+        .then((all) => all.forEach((n) => n.close())),
+    );
+});

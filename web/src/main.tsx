@@ -13,7 +13,6 @@ import {
   CopyPlus,
   PencilLine,
   ChevronRight,
-  Camera,
   Files,
   Users,
   Plus,
@@ -52,8 +51,14 @@ import "./imt.css";
 import "./identity.css";
 import { Attendance } from "./Fieldwork";
 import Operations from "./Operations";
+import Projects from "./Projects";
+import Notices from "./Notices";
+import Journal from "./Journal";
+import "./journal.css";
+import { FolderKanban } from "lucide-react";
 import { clearAlarms, refreshAlarms, syncAlarms, Alarm } from "./reminders";
 import "./operations.css";
+import "./projects.css";
 import { Clock, Boxes, Wallet, BellRing } from "lucide-react";
 
 type Workspace = { docs: RecordDoc[]; folders: Folder[] };
@@ -526,7 +531,7 @@ type RecordDoc = Doc & {
   scans: number;
   uploader: string;
 };
-type EventRow = {
+export type EventRow = {
   id: string;
   doc: string;
   name: string;
@@ -545,7 +550,7 @@ function FoldersPanel({
   close,
   created,
 }: {
-  folder?: Folder;
+  folder?: Pick<Folder, "name" | "id">;
   close: () => void;
   created: (s: string) => void;
 }) {
@@ -641,7 +646,6 @@ function Home({
     [modal, show] = useState(""),
     [q, search] = useState(""),
     [state, filter] = useState("all"),
-    [events, setEvents] = useState<EventRow[]>([]),
     [fid, focus] = useState(
       () => sessionStorage.getItem("dir:" + me.id) || "all",
     ),
@@ -656,16 +660,13 @@ function Home({
   const generation = useRef(0);
   const loading = useRef(false);
   const [waiting, wait] = useState(!initial);
-  const activityMode = fid === "activity" && isAdmin;
+  const activityMode = fid === "activity" && me.role !== "member";
   async function load() {
     if (loading.current) return;
     loading.current = true;
     const ticket = ++generation.current;
     try {
-      if (activityMode) {
-        const rows = await api("activity");
-        if (ticket === generation.current) setEvents(rows);
-      } else {
+      if (!activityMode) {
         const data: Workspace = await api("home");
         if (ticket !== generation.current) return;
         setFolders(data.folders);
@@ -704,7 +705,7 @@ function Home({
   }, [folders, waiting, err, fid]);
   useRefresh(load, 20000);
   const folder = folders.find((f) => f.id === fid),
-    history = fid === "activity" && isAdmin;
+    history = fid === "activity" && me.role !== "member";
   const subset = docs.filter(
     (d) =>
       fid === "all" ||
@@ -727,11 +728,6 @@ function Home({
         .toLowerCase()
         .includes(q.toLowerCase()) &&
       (state === "all" || (state === "done" ? d.closed : !d.closed)),
-  );
-  const matching = events.filter((e) =>
-    (e.name + " " + e.account + " " + e.title + " " + (e.folder || ""))
-      .toLowerCase()
-      .includes(q.toLowerCase()),
   );
   const active = subset.filter((x) => !x.closed).length;
   function newDoc(from?: RecordDoc) {
@@ -773,7 +769,7 @@ function Home({
             <UserRound />
             Cá nhân
           </button>
-          {isAdmin && (
+          {me.role !== "member" && (
             <button
               onClick={() => select("activity")}
               className={history ? "here" : ""}
@@ -851,146 +847,113 @@ function Home({
           <Warn text="Chưa có cấu hình AI, vẫn có thể nhập liệu thủ công." />
         )}
         <Warn text={err} />
-        {!history ? (
-          <div className="overview">
-            {[
-              ["all", "Tất cả", subset.length, Files],
-              ["working", "Đang làm", active, PencilLine],
-              ["done", "Đã chốt", subset.length - active, BookOpenCheck],
-            ].map(([id, title, num, Icon]: any) => (
-              <button
-                key={id}
-                className={state === id ? "picked" : ""}
-                onClick={() => filter(id)}
-              >
-                <Icon />
-                <span>
-                  {title}
-                  <strong data-large={num >= 100 ? "" : undefined}>
-                    {num}
-                  </strong>
-                </span>
-              </button>
-            ))}
-          </div>
+        {history ? (
+          <Journal inspect={inspect} go={go} />
         ) : (
-          <p>
-            300 lượt đọc gần nhất. Mỗi lượt ghi nhận tài khoản đã gửi, kể cả khi
-            người dùng chưa xác nhận điền.
-          </p>
-        )}
-        <label className="search">
-          <Search />
-          <input
-            type="search"
-            placeholder="Tìm tên, thư mục, nhân viên"
-            value={q}
-            onChange={(e) => search(e.target.value)}
-          />
-        </label>
-        <div className="panel rec">
-          {waiting ? (
-            <div className="empty">
-              <Busy />
-            </div>
-          ) : history ? (
-            <>
-              {matching.map((e) => (
+          <>
+            <div className="overview">
+              {[
+                ["all", "Tất cả", subset.length, Files],
+                ["working", "Đang làm", active, PencilLine],
+                ["done", "Đã chốt", subset.length - active, BookOpenCheck],
+              ].map(([id, title, num, Icon]: any) => (
                 <button
-                  className="eventline"
-                  key={e.id}
-                  onClick={() => inspect(e)}
+                  key={id}
+                  className={state === id ? "picked" : ""}
+                  onClick={() => filter(id)}
                 >
-                  <div className="avatar">{e.name[0]}</div>
-                  <div className="grow">
-                    <b>
-                      {e.name} <small>@{e.account}</small>
-                    </b>
-                    <span>
-                      {e.kind} · {e.title} · Trang {e.page_no}
-                    </span>
-                    <small>
-                      {e.folder || "Ngoài thư mục"} · {date(e.created)}
-                    </small>
-                  </div>
-                  <div>
-                    <b>{e.outcome}</b>
-                    <small>
-                      {e.proposed} ô đề xuất ·{" "}
-                      {e.revision ? "Đã lưu B" + e.revision : "Đối chiếu"}
-                    </small>
-                  </div>
+                  <Icon />
+                  <span>
+                    {title}
+                    <strong data-large={num >= 100 ? "" : undefined}>
+                      {num}
+                    </strong>
+                  </span>
                 </button>
               ))}
-              {!matching.length && (
+            </div>
+            <label className="search">
+              <Search />
+              <input
+                type="search"
+                placeholder="Tìm tên, thư mục, nhân viên"
+                value={q}
+                onChange={(e) => search(e.target.value)}
+              />
+            </label>
+            <div className="panel rec">
+              {waiting ? (
                 <div className="empty">
-                  <Camera />
-                  Chưa có lượt tải lên phù hợp
+                  <Busy />
                 </div>
-              )}
-            </>
-          ) : (
-            <>
-              {list.map((d) => (
-                <div className="record" key={d.id}>
-                  <button className="recline" onClick={() => go(d.id)}>
-                    <FileIcon name={d.filename} />
-                    <div className="desc">
-                      <b>{d.title}</b>
+              ) : (
+                <>
+                  {list.map((d) => (
+                    <div className="record" key={d.id}>
+                      <button className="recline" onClick={() => go(d.id)}>
+                        <FileIcon name={d.filename} />
+                        <div className="desc">
+                          <b>{d.title}</b>
+                          <small>
+                            {d.folder_name || "Ngoài thư mục"} ·{" "}
+                            {ext(d.filename).toUpperCase()} · {date(d.modified)}
+                          </small>
+                        </div>
+                        <div className="by">
+                          <span>
+                            Tạo bởi <b>{d.author}</b>
+                          </span>
+                          <small>
+                            {d.uploader
+                              ? "Gửi gần nhất: " +
+                                d.uploader +
+                                " (" +
+                                d.scans +
+                                ")"
+                              : "Chưa ghi nhận lượt gửi"}
+                          </small>
+                        </div>
+                        <span className={"tag " + (d.closed ? "closed" : "")}>
+                          {d.closed
+                            ? "Đã chốt"
+                            : d.permission === "view"
+                              ? "Chỉ xem"
+                              : "Đang làm"}
+                        </span>
+                        <ChevronRight />
+                      </button>
+                      {d.permission !== "view" && (
+                        <button
+                          title="Tạo biên bản khác từ mẫu gốc"
+                          aria-label={"Dùng lại mẫu " + d.title}
+                          className="icon copy"
+                          onClick={() => newDoc(d)}
+                        >
+                          <CopyPlus />
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                  {!list.length && (
+                    <div className="empty">
+                      <Files />
+                      <b>
+                        {subset.length
+                          ? "Không tìm thấy biên bản"
+                          : "Chưa có biên bản"}
+                      </b>
                       <small>
-                        {d.folder_name || "Ngoài thư mục"} ·{" "}
-                        {ext(d.filename).toUpperCase()} · {date(d.modified)}
+                        {folder?.permission === "view"
+                          ? "Bạn đang có quyền xem."
+                          : "Chọn mẫu, chụp ghi chép và kiểm tra số liệu trước khi lưu."}
                       </small>
                     </div>
-                    <div className="by">
-                      <span>
-                        Tạo bởi <b>{d.author}</b>
-                      </span>
-                      <small>
-                        {d.uploader
-                          ? "Gửi gần nhất: " + d.uploader + " (" + d.scans + ")"
-                          : "Chưa ghi nhận lượt gửi"}
-                      </small>
-                    </div>
-                    <span className={"tag " + (d.closed ? "closed" : "")}>
-                      {d.closed
-                        ? "Đã chốt"
-                        : d.permission === "view"
-                          ? "Chỉ xem"
-                          : "Đang làm"}
-                    </span>
-                    <ChevronRight />
-                  </button>
-                  {d.permission !== "view" && (
-                    <button
-                      title="Tạo biên bản khác từ mẫu gốc"
-                      aria-label={"Dùng lại mẫu " + d.title}
-                      className="icon copy"
-                      onClick={() => newDoc(d)}
-                    >
-                      <CopyPlus />
-                    </button>
                   )}
-                </div>
-              ))}
-              {!list.length && (
-                <div className="empty">
-                  <Files />
-                  <b>
-                    {subset.length
-                      ? "Không tìm thấy biên bản"
-                      : "Chưa có biên bản"}
-                  </b>
-                  <small>
-                    {folder?.permission === "view"
-                      ? "Bạn đang có quyền xem."
-                      : "Chọn mẫu, chụp ghi chép và kiểm tra số liệu trước khi lưu."}
-                  </small>
-                </div>
+                </>
               )}
-            </>
-          )}
-        </div>
+            </div>
+          </>
+        )}
         {!history && list.length > 0 && (
           <small className="row">
             <CopyPlus size={16} /> Dùng lại mẫu gốc để tạo biên bản mới, không
@@ -1031,11 +994,20 @@ function App() {
     [error, warn] = useState(""),
     [doc, open] = useState(pathDoc),
     [people, manage] = useState(false),
-    [ops, section] = useState(
-      new URLSearchParams(location.search).get("stock") === "1" ? "stock" : "",
-    ),
+    [shift, selectShift] = useState<{ id: string; name: string }>(),
+    [ops, section] = useState(() => {
+      const params = new URLSearchParams(location.search);
+      const tab = params.get("tab") || "";
+      return params.has("stock")
+        ? "stock"
+        : ["stock", "money", "projects"].includes(tab)
+          ? tab
+          : "";
+    }),
     [alarms, remind] = useState<Alarm[]>([]),
-    [clock, punch] = useState(false),
+    [clock, punch] = useState(
+      new URLSearchParams(location.search).get("tab") === "clock",
+    ),
     [menu, show] = useState(false),
     [change, edit] = useState(false);
   const me = session?.user;
@@ -1101,6 +1073,8 @@ function App() {
   const go = (id: string) => {
     set((s) => (s?.home ? { ...s, home: undefined } : s));
     section("");
+    selectShift(undefined);
+    window.scrollTo(0, 0);
     open(id);
     manage(false);
     punch(false);
@@ -1110,6 +1084,7 @@ function App() {
   const logout = async () => {
     try {
       await api("logout", {});
+      navigator.serviceWorker?.controller?.postMessage("clear-notices");
       clearAlarms();
       location.replace("/");
     } catch {
@@ -1143,6 +1118,16 @@ function App() {
             <Brand />
           </button>
           <nav>
+            <button
+              className={ops === "projects" ? "active" : ""}
+              onClick={() => {
+                go("");
+                section("projects");
+              }}
+            >
+              <FolderKanban />
+              Dự án
+            </button>
             <button
               className={!people && !clock && !ops ? "active" : ""}
               onClick={() => go("")}
@@ -1180,19 +1165,31 @@ function App() {
               <Wallet />
               Thu chi
             </button>
+          </nav>
+          <div className="tools38">
+            <Notices
+              key={me.id}
+              jump={(tab) => {
+                go("");
+                if (tab === "clock") punch(true);
+                else if (["projects", "money", "stock"].includes(tab))
+                  section(tab);
+              }}
+            />
             {me.role === "admin" && (
               <button
-                className={people ? "active" : ""}
+                aria-label="Thành viên"
+                title="Thành viên"
+                className={"icon team38 " + (people ? "selected" : "")}
                 onClick={() => {
                   go("");
                   manage(true);
                 }}
               >
                 <Users />
-                Thành viên
               </button>
             )}
-          </nav>
+          </div>
           <button
             aria-label="Tài khoản"
             className="plain account"
@@ -1244,10 +1241,26 @@ function App() {
             hạn. Xem kho
           </button>
         )}
-        {ops ? (
+        {ops === "projects" ? (
+          <Projects
+            me={me}
+            assign={(item, close) => (
+              <FoldersPanel folder={item} close={close} created={() => {}} />
+            )}
+            docs={(id) => {
+              sessionStorage.setItem("dir:" + me.id, id);
+              go("");
+            }}
+            clock={(p) => {
+              go("");
+              selectShift(p);
+              punch(true);
+            }}
+          />
+        ) : ops ? (
           <Operations key={ops} mode={ops} me={me} />
         ) : clock ? (
-          <Attendance admin={me.role !== "member"} />
+          <Attendance admin={me.role !== "member"} initial={shift} />
         ) : doc ? (
           <Editor key={doc} id={doc} home={() => go("")} ai={session.ai} />
         ) : people ? (

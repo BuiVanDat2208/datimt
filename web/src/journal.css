@@ -1,0 +1,257 @@
+.journal38 {
+  min-width: 0;
+  gap: 14px;
+}
+.journal38 button,
+.journal38 small,
+.staff38 span {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.journal38 .row,
+.journal38 .apart {
+  min-width: 0;
+  gap: 8px;
+}
+.journal38 button {
+  max-width: 100%;
+  min-width: 0;
+}
+.journal38 button.plain {
+  font-size: 13px;
+  text-align: left;
+}
+.journal38 button.chip38 {
+  color: #2a4d97;
+  background: #eff5ff;
+  border: 0;
+  min-height: 32px;
+  padding: 6px 10px;
+  font-size: 13px;
+  text-align: left;
+}
+.sample38 {
+  display: grid;
+  gap: 4px;
+  background: linear-gradient(118deg, #14295a, #244dc1);
+  padding: 16px 18px;
+  border-radius: 16px;
+  color: white;
+}
+.sample38 small {
+  color: #edf4ff;
+}
+.filters38 {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+}
+.filters38 label.search {
+  margin: 0;
+  min-width: 0;
+}
+.filters38 input {
+  min-width: 0;
+}
+.period38 {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr));
+  gap: 10px;
+}
+.period38 input,
+.period38 select {
+  min-width: 0;
+  max-width: 100%;
+  width: 100%;
+}
+.journalStats38 {
+  padding: 16px;
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+.journalStats38 b {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 17px;
+}
+.journalStats38 b svg {
+  color: #315fed;
+}
+.by38 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  background: #eef3f9;
+  padding: 4px;
+  border-radius: 14px;
+  gap: 2px;
+}
+.by38 button {
+  color: #445778;
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  min-height: 42px;
+  padding: 7px 4px;
+  font-size: 13px;
+  gap: 5px;
+}
+.by38 button[aria-pressed="true"] {
+  background: white;
+  color: #204dbb;
+  box-shadow: 0 2px 7px #16366514;
+  border-radius: 10px;
+}
+.by38 svg {
+  width: 16px;
+  height: 16px;
+}
+.ranks38 {
+  max-height: 280px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.ranks38 button {
+  display: flex;
+  justify-content: flex-start;
+  gap: 10px;
+  align-items: center;
+  color: #162e56;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  width: 100%;
+  text-align: left;
+  font-size: 14px;
+  min-height: 48px;
+  padding: 5px 2px;
+}
+.ranks38 button:hover {
+  background: #f5f8ff;
+}
+.ranks38 button > span {
+  flex: 1;
+  display: grid;
+  gap: 7px;
+  min-width: 0;
+}
+.ranks38 i {
+  display: block;
+  height: 4px;
+  border-radius: 8px;
+  background: #ecf1fa;
+}
+.ranks38 i i {
+  background: linear-gradient(90deg, #264ec9, #4e9ee7);
+}
+.ranks38 strong {
+  color: #1645aa;
+  font-variant-numeric: tabular-nums;
+}
+.ranks38 svg {
+  color: #7792bc;
+  width: 16px;
+}
+.journalFeed38 {
+  padding: 0;
+  overflow: hidden;
+}
+.journalFeed38 article {
+  display: grid;
+  gap: 7px;
+  padding: 14px 18px;
+  overflow-wrap: anywhere;
+}
+.journalFeed38 article + article {
+  border-top: 1px solid #e2e9f3;
+}
+.journalFeed38 article > b {
+  font-size: 14px;
+  font-weight: 600;
+}
+.journalFeed38 article > .apart:first-child button {
+  font-weight: 700;
+  color: #173775;
+  font-size: 14px;
+}
+.journalFeed38 .plain {
+  padding: 0;
+  min-height: 30px;
+}
+.journalFeed38 .exports38 button {
+  min-height: 36px;
+  padding: 4px 8px;
+}
+.staff38 {
+  max-height: 34vh;
+  overflow: auto;
+}
+.staff38 label {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 4px;
+  border-bottom: 1px solid #e3e9f4;
+}
+.staff38 input[type="checkbox"] {
+  width: 20px;
+  height: 20px;
+  min-height: 0;
+  flex-shrink: 0;
+}
+.staff38 small {
+  display: block;
+}
+@media (max-width: 650px) {
+  .journal38 .apart:first-child button {
+    padding: 7px;
+    font-size: 13px;
+  }
+  .journalStats38 {
+    padding: 12px;
+  }
+  .by38 button {
+    flex-direction: column;
+    font-size: 12px;
+  }
+  .by38 svg {
+    display: none;
+  }
+  .journalFeed38 article {
+    padding: 12px;
+  }
+  .period38 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .period38 label:first-child {
+    grid-column: span 2;
+  }
+  .journal38 .period38 input {
+    padding: 7px;
+    font-size: 14px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .ranks38 i i {
+    transform-origin: left;
+    animation: bar38 0.28s ease-out;
+  }
+  .sample38,
+  .journalFeed38,
+  .period38 {
+    animation: appear38 0.2s ease-out;
+  }
+}
+@keyframes bar38 {
+  from {
+    transform: scaleX(0.2);
+  }
+}
+@keyframes appear38 {
+  from {
+    transform: translateY(4px);
+    opacity: 0.2;
+  }
+}
