@@ -1,14 +1,27 @@
-# IMT Management 3.9 · Sổ biên bản dùng chung
+# IMT Management 3.9.1 · Sổ biên bản dùng chung
 
 [**Mở ứng dụng**](https://datimt-scan-v2.onrender.com/) · [Web](web/) · [Máy chủ](backend/app/) · [Android](Mobile/Android/) · [iOS](Mobile/iOS/) · [Mẫu Excel](backend/templates/)
 
 IMT Management giúp đội kỹ thuật chụp ghi chép viết tay, đối chiếu số liệu do Gemini đọc và điền vào mẫu Excel, Word hoặc PDF. Mỗi công trình có thể có một thư mục riêng với nhiều biên bản. Nhóm dùng chung một cơ sở dữ liệu và cần kết nối Internet khi làm việc trên bản trực tuyến.
 
-> [**Tải bản Android và xem cách cài trên iPhone**](releases/3.9/README.md) · Mã nguồn phát hành nằm trên nhánh `main`. Dịch vụ Render hiện dùng nhánh `datimt-scan-v2`.
+> [**Tải bản Android và xem cách cài trên iPhone**](releases/3.9.1/README.md) · Mã nguồn phát hành nằm trên nhánh `main`. Dịch vụ Render hiện dùng nhánh `datimt-scan-v2`.
 
-## IMT Management 3.9
+## IMT Management 3.9.1 · Nhắc trả đồ bằng giọng nói
 
-- [Mở trên web](https://datimt-scan-v2.onrender.com/) hoặc [tải APK Android đã ký](https://github.com/BuiVanDat2208/datimt/releases/download/v3.9.0/IMT_Management_3.9.apk) bằng tài khoản có quyền xem kho. Mã SHA-256 của APK là `d0f29b3a5bc37369971ebb70f0a7fcde8b4b236e9623fcab69c16f5ee5ac99a5`.
+- [Tải APK Android 3.9.1 đã ký](https://github.com/BuiVanDat2208/datimt/releases/download/v3.9.1/IMT_Management_3.9.1.apk) hoặc [dùng web](https://datimt-scan-v2.onrender.com/). Mã SHA-256 của APK là `e7a22ae55ab1b0d45c28ab94ff4f6d740e96717b9c6be2bce6220f6ea27fdf0b`. Bản IPA cần được ký với tài khoản Apple phù hợp.
+- Khi phiếu mượn đến hạn và chưa gửi trả, bản cài dùng âm báo khoảng 4,6 giây với hai lần đọc “Trả đồ về kho”. Âm thanh dùng giọng tổng hợp tiếng Việt và tiếng bíp, lưu ngay trong ứng dụng. Không đọc tên nhân viên hay chi tiết phiếu. Âm lượng và việc hiện thông báo tùy cài đặt máy.
+- **Android** có nhịp rung dài ngắt quãng, nút **Tắt lượt này** và kênh **Quá hạn trả đồ · Giọng nói**. Chạm chuông → **Gửi thử trên máy**. Nếu cần, vào **Cài đặt thông báo** để cho phép âm thanh, rung và hiển thị nổi. **iOS** dùng cùng âm thanh và để hệ điều hành điều khiển rung. Cả hai cần quyền thông báo. Không tự thay đổi âm lượng, chế độ im lặng hay Không làm phiền.
+- Bản cài đặt lịch trên máy sau khi đồng bộ. Android tiếp tục nhắc theo ngày. iOS lên lịch tối đa ba lượt gần nhất cho mỗi phiếu trong giới hạn 60 thông báo. Khi trả đồ, hãy để app đồng bộ. Nếu trả trên máy khác, mở lại IMT trên máy đã hẹn để hủy lịch cũ. Nhấn tắt chỉ dừng lượt đang báo, không làm thay đổi phiếu.
+- **Web** có **Nghe thử nhắc trả đồ** trong mục chuông. Khi tab đang mở, trình duyệt cần cho phép phát âm thanh. Có thể bấm **Nghe lời nhắc** nếu máy không tự đọc. Các phiếu cùng đến hạn được gộp trong một lượt khi xử lý cùng lúc. Web Push dùng âm báo hệ thống khi đóng web, có yêu cầu rung trên trình duyệt hỗ trợ. Máy chủ miễn phí ngủ có thể làm tin đẩy đến muộn.
+
+
+### Kiểm tra 3.9.1
+
+53 bài kiểm thử máy chủ đạt trên PostgreSQL cục bộ. Chromium phát đúng tệp âm thanh, chỉ yêu cầu một lượt cho hai phiếu cùng hạn, cho tắt và dừng khi không còn phiếu. Bài thử kiểm tra lệnh rung bằng mô phỏng, chưa đo độ rung và âm lượng trên máy thật. Với 50 tài khoản đồng thời, 50 lượt lưu khác ô thành công, một lượt lưu cùng ô thành công và 49 lần ghi đè bị chặn đúng dự kiến. 95% lượt mở trang chủ trong 1,33 giây và sửa khác ô trong 1,39 giây. Đăng nhập đồng loạt mất tối đa 32,55 giây trên máy thử. Chưa đo tải đồng thời trên Render hoặc Gemini.
+
+## Các tính năng từ bản 3.9
+
+- [Mở trên web](https://datimt-scan-v2.onrender.com/) hoặc [tải APK Android đã ký](https://github.com/BuiVanDat2208/datimt/releases/download/v3.9.1/IMT_Management_3.9.1.apk) bằng tài khoản có quyền xem kho. Mã SHA-256 của APK là `e7a22ae55ab1b0d45c28ab94ff4f6d740e96717b9c6be2bce6220f6ea27fdf0b`.
 - Trên iPhone, mở web bằng Safari và chọn **Chia sẻ → Thêm vào Màn hình chính** để dùng ngay. Bản IPA đính kèm chưa ký. Cần ký bằng tài khoản Apple và hồ sơ cấp phép phù hợp để cài bản native.
 - **Tải lại** giữ màn hình, bộ lọc và vị trí cuộn trong cùng tab khi tài khoản và vai trò vẫn khớp. App lấy lại dữ liệu từ máy chủ. Hãy lưu trước khi tải lại vì ảnh và thông tin đang nhập dở sẽ mất. Nếu lưu bị gián đoạn, kiểm tra kết quả trước khi thử lại.
 - Thanh điều hướng trên điện thoại nằm dưới cùng. Thông báo mới có biểu ngữ khi đang dùng. Chạm chuông rồi chọn **Xem thử biểu ngữ**. Với APK hoặc IPA mới, thử thêm **Gửi thử trên máy** và kiểm tra **Cài đặt thông báo**. Trên Android hãy cho phép hiện nổi cho kênh nhắc trả đồ nếu máy chỉ hiện biểu tượng. Khi đóng app native, máy chỉ lên lịch nhắc trả đồ. Để nhận tin dự án khi đóng web, bật Web Push trong trình duyệt hỗ trợ hoặc trong ứng dụng web đã thêm vào Màn hình chính trên iPhone. Việc giao tin còn phụ thuộc vào máy chủ, mạng và cài đặt điện thoại.
@@ -69,8 +82,8 @@ Mở [IMT Management](https://datimt-scan-v2.onrender.com/) bằng Chrome trên 
 ### Cài đặt và nhắc hạn
 
 - [Web IMT Management](https://datimt-scan-v2.onrender.com/) hiển thị nhắc quá hạn trong ứng dụng. Mở phiếu đang mượn và nhập tệp lịch .ics để nhận lời nhắc từ ứng dụng lịch. Nếu trả sớm, cần xóa lịch đã nhập.
-- [Android 3.9 đã ký](https://github.com/BuiVanDat2208/datimt/releases/download/v3.9.0/IMT_Management_3.9.apk) cập nhật được từ APK 3.5 cùng chữ ký. SHA-256 `d0f29b3a5bc37369971ebb70f0a7fcde8b4b236e9623fcab69c16f5ee5ac99a5`.
-- [Bản iOS chưa ký](https://github.com/BuiVanDat2208/datimt/releases/tag/v3.9.0) cần ký bằng tài khoản Apple phù hợp trước khi cài. Có thể dùng web trên Safari ngay.
+- [Android 3.9.1 đã ký](https://github.com/BuiVanDat2208/datimt/releases/download/v3.9.1/IMT_Management_3.9.1.apk) cập nhật được từ APK 3.5 cùng chữ ký. SHA-256 `e7a22ae55ab1b0d45c28ab94ff4f6d740e96717b9c6be2bce6220f6ea27fdf0b`.
+- [Bản iOS chưa ký](https://github.com/BuiVanDat2208/datimt/releases/tag/v3.9.1) cần ký bằng tài khoản Apple phù hợp trước khi cài. Có thể dùng web trên Safari ngay.
 - Bản cài 3.9 đặt lịch cục bộ trên điện thoại. Cho phép thông báo khi mượn hoặc mở phiếu và bấm **Bật nhắc trên máy**. Khi trả trên thiết bị khác, mở lại ứng dụng để đồng bộ. Đăng xuất xóa lịch trên thiết bị. Android nhắc lại theo ngày và có thể bị hệ điều hành trì hoãn. iOS lên lịch tối đa 60 thông báo gần nhất cho tối đa ba lần mỗi phiếu sau mỗi lần đồng bộ.
 
 ### Triển khai an toàn
@@ -120,7 +133,7 @@ Khi nâng cấp PostgreSQL với tài khoản chạy ứng dụng chỉ có quy�
 - Hỗ trợ bảng lặp của mẫu VRV/VRF, nghiệm thu, nhật ký hiện trường, kiểm tra chất lượng và phiếu nhập kho. Mẫu Excel có bố cục hoặc công thức riêng có thể cần thêm dòng trống trong mẫu gốc. Word và PDF vẫn điền theo vị trí.
 - Trên điện thoại, chọn **Từng dòng** để xem số đo, chạm một thẻ để xem đủ các cột. Chọn **Bảng Excel** để xem toàn trang. Quản trị viên xem lại từng ảnh và kết quả tại **Nhật ký tải lên**. AI có thể đọc sai chữ hoặc số đo, hãy đối chiếu trước khi chốt.
 
-[**Cài bản 3.9 cho điện thoại**](https://github.com/BuiVanDat2208/datimt/releases/tag/v3.9.0) · Cập nhật APK trên Android để chấm công bằng GPS.
+[**Cài bản 3.9.1 cho điện thoại**](https://github.com/BuiVanDat2208/datimt/releases/tag/v3.9.1) · Cập nhật APK trên Android để chấm công bằng GPS.
 
 ## Cập nhật 3.1
 
@@ -281,10 +294,10 @@ Cần JDK 21, Android SDK Platform 35, Build Tools 35.0.0, Python 3 và Bash. Đ
 bash Mobile/Android/build.sh
 ```
 
-Tập lệnh tạo `Mobile/Android/IMT_Management_3.9.apk` và kiểm tra chữ ký. Dùng cùng khóa ký khi phát hành bản cập nhật cho người đã cài APK.
+Tập lệnh tạo `Mobile/Android/IMT_Management_3.9.1.apk` và kiểm tra chữ ký. Dùng cùng khóa ký khi phát hành bản cập nhật cho người đã cài APK.
 
 ### iPhone và iPad từ iOS 16
 
-Mở [DatIMT.xcodeproj](Mobile/iOS/DatIMT.xcodeproj/) bằng Xcode trên macOS. Chọn **Signing & Capabilities → Team**, đặt Bundle Identifier phù hợp rồi chạy trên thiết bị. Cần ký với tài khoản Apple phù hợp để phân phối. [Trang phát hành](https://github.com/BuiVanDat2208/datimt/releases/tag/v3.9.0) có mã nguồn và IPA chưa ký.
+Mở [DatIMT.xcodeproj](Mobile/iOS/DatIMT.xcodeproj/) bằng Xcode trên macOS. Chọn **Signing & Capabilities → Team**, đặt Bundle Identifier phù hợp rồi chạy trên thiết bị. Cần ký với tài khoản Apple phù hợp để phân phối. [Trang phát hành](https://github.com/BuiVanDat2208/datimt/releases/tag/v3.9.1) có mã nguồn và IPA chưa ký.
 
 Trước khi triển khai rộng, thử chụp ảnh, xoay ảnh, lưu tệp và chia sẻ trên thiết bị thật của nhóm.

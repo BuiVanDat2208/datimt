@@ -11,6 +11,7 @@ if (!assets.some((name) => name.endsWith(".js")))
   throw Error("Missing shell bundle");
 const files = [
   "/index.html",
+  "/imt_return.wav",
   "/icon-192.png",
   "/icon-512.png",
   "/manifest.webmanifest",

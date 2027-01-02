@@ -9,6 +9,7 @@ import org.json.*;
 // Only opaque identifiers and deadlines are kept on the phone.
 public final class Reminder extends BroadcastReceiver {
     private static final String CHANNEL="imt_returns";
+    private static final String SPOKEN="imt_returns_voice";
     private static final long DAY=86400000L;
     static SharedPreferences prefs(Context c){
         return c.getSharedPreferences(CHANNEL, Context.MODE_PRIVATE);
@@ -62,7 +63,12 @@ public final class Reminder extends BroadcastReceiver {
             return;
         }
         String id=intent.getStringExtra("id");
-        if(id==null || !p.contains(id))return;
+        if(id==null)return;
+        if("imt.silence".equals(intent.getAction())){
+            c.getSystemService(NotificationManager.class).cancel(id,1);
+            return;
+        }
+        if(!p.contains(id))return;
         long due=p.getLong(id,0), now=System.currentTimeMillis();
         if(due>now){plan(c,id,due);return;}
         plan(c,id,now+DAY);
@@ -70,7 +76,12 @@ public final class Reminder extends BroadcastReceiver {
     }
     private static void channel(Context c){
         NotificationManager nm=c.getSystemService(NotificationManager.class);
-        NotificationChannel ch=new NotificationChannel(CHANNEL,"Nhắc trả đồ",NotificationManager.IMPORTANCE_HIGH);
+        NotificationChannel ch=new NotificationChannel(SPOKEN,"Quá hạn trả đồ · Giọng nói",NotificationManager.IMPORTANCE_HIGH);
+        android.media.AudioAttributes attributes=new android.media.AudioAttributes.Builder()
+            .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH)
+            .setUsage(android.media.AudioAttributes.USAGE_NOTIFICATION_EVENT).build();
+        ch.setSound(android.net.Uri.parse("android.resource://"+c.getPackageName()+"/raw/imt_return"),attributes);
+        ch.setVibrationPattern(new long[]{0,650,140,620,180,540,180,650,140,620,160,520});
         ch.setDescription("Thông báo đến hạn trả vật dụng của IMT Management");
         ch.enableVibration(true);
         nm.createNotificationChannel(ch);
@@ -81,7 +92,7 @@ public final class Reminder extends BroadcastReceiver {
             .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE,c.getPackageName());
         if(c.getSystemService(NotificationManager.class).areNotificationsEnabled()){
             intent.setAction(android.provider.Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
-                .putExtra(android.provider.Settings.EXTRA_CHANNEL_ID,CHANNEL);
+                .putExtra(android.provider.Settings.EXTRA_CHANNEL_ID,SPOKEN);
         }
         try{c.startActivity(intent);}catch(ActivityNotFoundException e){
             c.startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,android.net.Uri.parse("package:"+c.getPackageName())));
@@ -94,8 +105,8 @@ public final class Reminder extends BroadcastReceiver {
             return;
         }
         NotificationManager nm=c.getSystemService(NotificationManager.class);
-        if(!nm.areNotificationsEnabled()||nm.getNotificationChannel(CHANNEL).getImportance()<NotificationManager.IMPORTANCE_HIGH)
-            c.note("Trong Cài đặt thông báo, chọn Nhắc trả đồ và bật Hiển thị nổi.");
+        if(!nm.areNotificationsEnabled()||nm.getNotificationChannel(SPOKEN).getImportance()<NotificationManager.IMPORTANCE_HIGH)
+            c.note("Trong Cài đặt thông báo, chọn Quá hạn trả đồ · Giọng nói và bật Hiển thị nổi.");
         display(c,"preview",true);
     }
     static void display(Context c,String id,boolean test){
@@ -104,16 +115,20 @@ public final class Reminder extends BroadcastReceiver {
         if(!nm.areNotificationsEnabled())return;
         PendingIntent open=PendingIntent.getActivity(c,test?2:1,new Intent(c,Main.class).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP).putExtra("stock",true),
             PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
-        String text=test?"Thông báo thử · Chạm để mở Kho.":"Mở Kho để kiểm tra phiếu và chụp ảnh trả đồ.";
-        Notification notice=new Notification.Builder(c,CHANNEL)
+        String text=test?"Thử nhắc trả đồ về kho · Chạm để mở Kho.":"Trả đồ về kho. Chạm để mở phiếu mượn.";
+        PendingIntent silence=PendingIntent.getBroadcast(c,0,new Intent(c,Reminder.class)
+            .setAction("imt.silence").setData(android.net.Uri.parse("imt://stop/"+id)).putExtra("id",id),
+            PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
+        Notification notice=new Notification.Builder(c,SPOKEN)
             .setSmallIcon(R.drawable.imt_status)
             .setLargeIcon(android.graphics.drawable.Icon.createWithResource(c,R.drawable.icon))
             .setColor(0xff1646bd)
-            .setCategory(Notification.CATEGORY_REMINDER)
+            .setCategory(Notification.CATEGORY_ALARM)
             .setShowWhen(true)
-            .setContentTitle(test?"IMT Management":"Đến hạn trả đồ")
+            .setContentTitle(test?"IMT Management":"Quá hạn trả đồ")
             .setContentText(text)
             .setStyle(new Notification.BigTextStyle().bigText(text))
+            .addAction(new Notification.Action.Builder((android.graphics.drawable.Icon)null,"Tắt lượt này",silence).build())
             .setContentIntent(open).setAutoCancel(true).setVisibility(Notification.VISIBILITY_PRIVATE).build();
         nm.notify(id,1,notice);
     }

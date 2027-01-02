@@ -1,4 +1,5 @@
 /// <reference types="vite/client" />
+import { ReturnAlarm } from "./ReturnAlarm";
 import {
   forgetPage,
   restorePage,
@@ -66,7 +67,7 @@ import { clearAlarms, refreshAlarms, syncAlarms, Alarm } from "./reminders";
 import "./operations.css";
 import "./projects.css";
 import "./mobile.css";
-import { Clock, Boxes, Wallet, BellRing } from "lucide-react";
+import { Clock, Boxes, Wallet } from "lucide-react";
 
 type Workspace = { docs: RecordDoc[]; folders: Folder[] };
 type Session = {
@@ -1078,7 +1079,7 @@ function App() {
       forgetPage(true);
       selectShift(undefined);
       startup.current++;
-      set((s) => (s ? { ...s, user: null, home: undefined } : s));
+      set((s) => (s ? { ...s, user: null, home: undefined, reminders: undefined } : s));
       manage(false);
       punch(false);
       show(false);
@@ -1254,19 +1255,15 @@ function App() {
         </div>
       </header>
       <main>
-        {alarms.some((a) => a.due <= Date.now()) && (
-          <button
-            className="alarm37"
-            onClick={() => {
-              go("");
-              section("stock");
-            }}
-          >
-            <BellRing />
-            Bạn có {alarms.filter((a) => a.due <= Date.now()).length} phiếu quá
-            hạn. Xem kho
-          </button>
-        )}
+        <ReturnAlarm
+          key={me.id}
+          user={me.id}
+          rows={alarms}
+          open={() => {
+            go("");
+            section("stock");
+          }}
+        />
         {ops === "projects" ? (
           <Projects
             me={me}

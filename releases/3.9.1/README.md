@@ -1,0 +1,11 @@
+## IMT Management 3.9.1 · Nhắc trả đồ bằng giọng nói
+
+- [Tải APK Android 3.9.1 đã ký](https://github.com/BuiVanDat2208/datimt/releases/download/v3.9.1/IMT_Management_3.9.1.apk) hoặc [dùng web](https://datimt-scan-v2.onrender.com/). Mã SHA-256 của APK là `e7a22ae55ab1b0d45c28ab94ff4f6d740e96717b9c6be2bce6220f6ea27fdf0b`. Bản IPA cần được ký với tài khoản Apple phù hợp.
+- Khi phiếu mượn đến hạn và chưa gửi trả, bản cài dùng âm báo khoảng 4,6 giây với hai lần đọc “Trả đồ về kho”. Âm thanh dùng giọng tổng hợp tiếng Việt và tiếng bíp, lưu ngay trong ứng dụng. Không đọc tên nhân viên hay chi tiết phiếu. Âm lượng và việc hiện thông báo tùy cài đặt máy.
+- **Android** có nhịp rung dài ngắt quãng, nút **Tắt lượt này** và kênh **Quá hạn trả đồ · Giọng nói**. Chạm chuông → **Gửi thử trên máy**. Nếu cần, vào **Cài đặt thông báo** để cho phép âm thanh, rung và hiển thị nổi. **iOS** dùng cùng âm thanh và để hệ điều hành điều khiển rung. Cả hai cần quyền thông báo. Không tự thay đổi âm lượng, chế độ im lặng hay Không làm phiền.
+- Bản cài đặt lịch trên máy sau khi đồng bộ. Android tiếp tục nhắc theo ngày. iOS lên lịch tối đa ba lượt gần nhất cho mỗi phiếu trong giới hạn 60 thông báo. Khi trả đồ, hãy để app đồng bộ. Nếu trả trên máy khác, mở lại IMT trên máy đã hẹn để hủy lịch cũ. Nhấn tắt chỉ dừng lượt đang báo, không làm thay đổi phiếu.
+- **Web** có **Nghe thử nhắc trả đồ** trong mục chuông. Khi tab đang mở, trình duyệt cần cho phép phát âm thanh. Có thể bấm **Nghe lời nhắc** nếu máy không tự đọc. Các phiếu cùng đến hạn được gộp trong một lượt khi xử lý cùng lúc. Web Push dùng âm báo hệ thống khi đóng web, có yêu cầu rung trên trình duyệt hỗ trợ. Máy chủ miễn phí ngủ có thể làm tin đẩy đến muộn.
+
+### Kiểm tra 3.9.1
+
+53 bài kiểm thử máy chủ đạt trên PostgreSQL cục bộ. Chromium phát đúng tệp âm thanh, chỉ yêu cầu một lượt cho hai phiếu cùng hạn, cho tắt và dừng khi không còn phiếu. Bài thử kiểm tra lệnh rung bằng mô phỏng, chưa đo độ rung và âm lượng trên máy thật. Với 50 tài khoản đồng thời, 50 lượt lưu khác ô thành công, một lượt lưu cùng ô thành công và 49 lần ghi đè bị chặn đúng dự kiến. 95% lượt mở trang chủ trong 1,33 giây và sửa khác ô trong 1,39 giây. Đăng nhập đồng loạt mất tối đa 32,55 giây trên máy thử. Chưa đo tải đồng thời trên Render hoặc Gemini.
