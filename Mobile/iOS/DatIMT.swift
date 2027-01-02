@@ -109,9 +109,9 @@ final class Workspace: UIViewController, WKNavigationDelegate, WKScriptMessageHa
                 for (delay,key) in times.sorted(by: { $0.0 < $1.0 }).prefix(60) {
                     let content = UNMutableNotificationContent()
                     content.threadIdentifier = "imt.stock"
-                    content.title = "Đến hạn trả đồ"
-                    content.body = "Mở Kho để kiểm tra phiếu mượn và chụp ảnh trả đồ."
-                    content.sound = .default
+                    content.title = "Quá hạn trả đồ"
+                    content.body = "Trả đồ về kho. Chạm để mở phiếu mượn."
+                    content.sound = UNNotificationSound(named: UNNotificationSoundName(rawValue:"imt_return.wav"))
                     let trigger = UNTimeIntervalNotificationTrigger(timeInterval:delay,repeats:false)
                     center.add(UNNotificationRequest(identifier:key,content:content,trigger:trigger)) { error in
                         if error != nil && ask {
@@ -144,8 +144,8 @@ final class Workspace: UIViewController, WKNavigationDelegate, WKScriptMessageHa
             }
             let content=UNMutableNotificationContent()
             content.title="IMT Management"
-            content.body="Thông báo thử · Chạm để mở Kho."
-            content.sound = .default
+            content.body="Thử nhắc trả đồ về kho · Chạm để mở Kho."
+            content.sound = UNNotificationSound(named: UNNotificationSoundName(rawValue:"imt_return.wav"))
             content.threadIdentifier="imt.stock"
             center.add(UNNotificationRequest(identifier:"imt.test",content:content,trigger:nil)) { error in
                 if error != nil { DispatchQueue.main.async { self.alert("Chưa gửi được thông báo thử.") } }

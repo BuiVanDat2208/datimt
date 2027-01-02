@@ -92,6 +92,38 @@ def run_browser(url, token):
         page.locator(".banner39").wait_for()
         assert "Phân công" in page.locator(".banner39").inner_text()
         button("Ẩn thông báo").click()
+        # Use real HTML audio, recording only play calls and requested vibration.
+        page.evaluate("""() => {
+          window.playCount = 0;
+          window.vibes = [];
+          Object.defineProperty(navigator, "vibrate", {value: pattern => {
+            window.vibes.push(pattern); return true;
+          }});
+          const play = HTMLMediaElement.prototype.play;
+          HTMLMediaElement.prototype.play = function () {
+            if (this.src.endsWith('/imt_return.wav')) window.playCount++;
+            return play.call(this);
+          };
+          window.deadline = Date.now() + 850;
+          window.schedule = list => window.dispatchEvent(new CustomEvent('imt-due', {
+            detail: list.map(id => ({id, due: window.deadline}))
+          }));
+          window.schedule(['one','two']);
+        }""")
+        assert page.evaluate("window.playCount") == 0
+        button("Tắt lượt này").wait_for()
+        assert page.evaluate("window.vibes[0].length") == 11
+        button("Tắt lượt này").click()
+        page.evaluate("window.schedule(['one','two'])")
+        page.wait_for_timeout(350)
+        assert page.evaluate("window.playCount") == 1
+        assert page.evaluate("window.vibes.at(-1)") == 0
+        button("Nghe lời nhắc").click()
+        button("Tắt lượt này").wait_for()
+        page.evaluate("window.schedule([])")
+        page.locator(".return391").wait_for(state="detached")
+        assert page.evaluate("window.vibes.at(-1)") == 0
+        print("Spoken reminder, grouped deadlines, vibration, silence and return passed", flush=True)
         for width, height in [
             (320, 640),
             (375, 812),
@@ -228,7 +260,7 @@ def run_browser(url, token):
             "async()=> (await Promise.all((await caches.keys()).map(async k=>(await (await caches.open(k)).keys()).map(r=>new URL(r.url).pathname)))).flat()"
         )
         assert len(paths) >= 5 and all(
-            p.startswith(("/assets/", "/index.html", "/icon-", "/manifest.webmanifest"))
+            p.startswith(("/assets/", "/imt_return.wav", "/index.html", "/icon-", "/manifest.webmanifest"))
             for p in paths
         )
         assert not errors, errors

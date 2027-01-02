@@ -15,11 +15,11 @@ from .auth import COOKIE, Model, current, db_for, digest, error, limit, uid
 from .vault import read, seal
 
 router = APIRouter(prefix="/api/notices")
-VERSION = "3.9"
+VERSION = "3.9.1"
 MESSAGES = {
     "update": (
         "IMT Management " + VERSION,
-        "Thanh điều hướng mới, thông báo nổi và giữ trang khi tải lại.",
+        "Cập nhật bản cài để nghe nhắc trả đồ về kho.",
         "projects",
     ),
     "assignment": (
@@ -34,7 +34,7 @@ MESSAGES = {
     "paid": ("Thu chi", "Đã có kết quả duyệt phiếu của bạn.", "money"),
     "return": ("Kho văn phòng", "Có phiếu trả đồ chờ xác nhận.", "stock"),
     "returned": ("Kho văn phòng", "Đã có kết quả xác nhận trả đồ.", "stock"),
-    "due": ("Đến hạn trả đồ", "Mở Kho để kiểm tra phiếu mượn.", "stock"),
+    "due": ("Quá hạn trả đồ", "Trả đồ về kho. Chạm để mở phiếu mượn.", "stock"),
     "test": ("IMT Management", "Đã bật thông báo trên thiết bị này.", "projects"),
 }
 
@@ -62,7 +62,7 @@ def leaders(t, actor, kind):
 
 def payload(k):
     title, body, tab = MESSAGES[k]
-    return dict(title=title, body=body, tab=tab)
+    return dict(title=title, body=body, tab=tab, **({"due": True} if k == "due" else {}))
 
 
 def vapid():

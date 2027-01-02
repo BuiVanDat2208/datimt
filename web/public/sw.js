@@ -82,6 +82,14 @@ self.addEventListener("push", (event) => {
         body: data?.body || "Mở IMT để xem thông báo mới.",
         icon: "/icon-192.png",
         lang: "vi",
+        ...(data?.due === true && tab === "stock"
+          ? {
+              vibrate: [650, 140, 620, 180, 540, 180, 650, 140, 620, 160, 520],
+              tag: "imt-return",
+              renotify: true,
+              requireInteraction: true,
+            }
+          : {}),
         data: { tab },
       }),
       self.clients.matchAll({ type: "window" }).then((windows) => {

@@ -302,3 +302,22 @@
   border-radius: 10px;
   padding: 8px 10px;
 }
+
+.return391 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+.return391 .alarm37 {
+  flex: 1 1 210px;
+  margin: 0;
+  min-height: 46px;
+  white-space: normal;
+}
+.return391 button + button {
+  color: #942f0e;
+  border-color: #ffcfad;
+  min-height: 44px;
+}

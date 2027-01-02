@@ -247,7 +247,7 @@ def owner(d):
 
 @app.get("/api/health")
 def health():
-    return {"status": "ok", "version": "3.9"}
+    return {"status": "ok", "version": "3.9.1"}
 
 
 @app.get("/api/templates")

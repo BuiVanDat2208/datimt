@@ -1,3 +1,4 @@
+import { playReturnSound } from "./ReturnAlarm";
 import { createPortal } from "react-dom";
 import { useState, useEffect, useRef } from "react";
 import {
@@ -294,6 +295,18 @@ export default function Notices({
               >
                 Xem thử biểu ngữ
               </button>
+              {!native && (
+                <>
+                  <button onClick={async () => {
+                    const ok = await playReturnSound();
+                    info(ok ? "Đang phát thử lời nhắc." : "Trình duyệt chưa cho phép phát âm thanh.");
+                  }}>
+                    <BellRing />
+                    Nghe thử nhắc trả đồ
+                  </button>
+                  <small>Web chỉ đọc khi đang mở và được phép phát âm thanh. Khi đóng web, máy dùng âm báo hệ thống.</small>
+                </>
+              )}
               {status && <small role="status">{status}</small>}
               <Warn text={err} />
             </div>

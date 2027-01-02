@@ -1326,6 +1326,37 @@ def test_indoor_location(ops, monkeypatch):
     assert ok(capture(lat=20, lng=105, accuracy=145))["needs_location_check"]
 
 
+def test_spoken_alarm_only_for_overdue_borrower(ops):
+    from app import notices
+    from app.fieldwork import now
+
+    _, manager, borrower, other, *_ = ops
+    path = "/api/ops/"
+    asset = ok(manager.post(path + "assets", json=dict(name="Drill", stock=2, unit="cái")))
+    tid = auth.uid()
+    ok(borrower.post(
+        path + "loan",
+        data=dict(asset=asset["id"], qty=1, id=tid, due=now() + 60000, note="Test"),
+        files=sample_photo(),
+    ))
+
+    def due(client):
+        return [r for r in ok(client.get("/api/notices"))["rows"] if r.get("due")]
+
+    notices.dispatch(app.state.db, deadlines=True)
+    assert not due(borrower)
+    with app.state.db.tx(True) as t:
+        t.run("UPDATE tickets SET due=? WHERE id=?", (now() - 1000, tid))
+    notices.dispatch(app.state.db, deadlines=True)
+    notices.dispatch(app.state.db, deadlines=True)
+    rows = due(borrower)
+    assert len(rows) == 1 and rows[0]["tab"] == "stock"
+    assert "Trả đồ về kho" in rows[0]["body"]
+    assert not due(other) and not due(manager)
+    ok(borrower.post(path + tid + "/return", files=sample_photo()))
+    assert not ok(borrower.get(path + "reminders"))
+
+
 def test_role_revocation(ops):
     a, m, b, c, one, two, p, q = ops
     ok(a.patch("/api/people/" + p, json=dict(role="manager")))
