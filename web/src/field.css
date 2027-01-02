@@ -116,32 +116,6 @@ button.proof {
   max-width: 100%;
 }
 @media (max-width: 650px) {
-  .top .topin {
-    display: flex;
-    flex-wrap: wrap;
-    min-height: 0;
-    gap: 5px;
-    padding-block: 8px;
-  }
-  .topin nav {
-    display: flex;
-    order: 3;
-    flex-basis: 100%;
-    gap: 4px;
-  }
-  .top .topin nav button {
-    flex: 1;
-    font-size: 13px;
-    white-space: nowrap;
-    padding: 6px 2px;
-    min-height: 38px;
-  }
-  .top .topin .account {
-    margin-left: auto;
-  }
-  .topin nav button svg {
-    display: none;
-  }
   .clockpage .apart {
     gap: 6px;
   }

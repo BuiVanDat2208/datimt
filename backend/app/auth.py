@@ -10,6 +10,8 @@ import time
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
 
+from . import workspace
+
 router = APIRouter(prefix="/api")
 COOKIE = "datimt_session"
 TTL = 7 * 86400
@@ -72,6 +74,8 @@ def db_for(req: Request):
 
 
 def lookup(req: Request):
+    if not req.cookies.get(COOKIE):
+        return None
     with db_for(req).tx() as t:
         return t.one(
             """SELECT p.id,p.name,p.account,p.role,p.reset FROM people p JOIN sessions s ON s.uid=p.id
@@ -162,10 +166,23 @@ def add(t, person, role):
 
 
 @router.get("/session")
-def session(req: Request, db=Depends(db_for)):
+def session(req: Request, home: bool = False, db=Depends(db_for)):
+    # A missing or expired cookie must never expose workspace data.
     with db.tx() as t:
-        setup = not t.one("SELECT id FROM people WHERE role='admin'")
-    return dict(user=lookup(req), setup=setup, ai=bool(os.getenv("GEMINI_API_KEY")))
+        row = t.one(
+            """SELECT NOT EXISTS(SELECT 1 FROM people WHERE role='admin') AS setup,
+            p.id, p.name, p.account, p.role, p.reset
+            FROM (SELECT 1 AS item) boot
+            LEFT JOIN sessions s ON s.digest=? AND s.expires>?
+            LEFT JOIN people p ON p.id=s.uid AND p.enabled=1""",
+            (digest(req.cookies.get(COOKIE, "")), now()),
+        )
+        setup = bool(row.pop("setup"))
+        user = row if row["id"] else None
+        result = dict(user=user, setup=setup, ai=bool(os.getenv("GEMINI_API_KEY")))
+        if home and user and not user["reset"]:
+            result["home"] = workspace.snapshot(t, user)
+        return result
 
 
 @router.post("/setup")

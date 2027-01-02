@@ -7,7 +7,16 @@ import time
 from datetime import datetime, timedelta, timezone
 from typing import Literal
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Response, UploadFile
+from fastapi import (
+    APIRouter,
+    Depends,
+    File,
+    Form,
+    HTTPException,
+    Request,
+    Response,
+    UploadFile,
+)
 from PIL import Image, ImageOps
 from pydantic import Field
 
@@ -77,6 +86,7 @@ def roster(u=Depends(current), db=Depends(db_for)):
 
 @router.post("/attendance/capture")
 def capture(
+    request: Request,
     file: UploadFile = File(...),
     action: Literal["in", "out"] = Form(...),
     site: str = Form(..., max_length=120),
@@ -88,7 +98,7 @@ def capture(
 ):
     from .main import quota
 
-    stamp = now()
+    stamp = request.state.received
     site = clean(site, 120)
     if not site:
         error(422, "Nhập tên công trình.")

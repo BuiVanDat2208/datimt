@@ -1,14 +1,14 @@
 {
   "id": "/",
-  "name": "DatIMT · Sổ biên bản",
-  "short_name": "DatIMT",
+  "name": "IMT Management",
+  "short_name": "IMT Management",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
   "background_color": "#ffffff",
   "theme_color": "#ffffff",
   "icons": [
-    { "src": "/icon-192.png?v=32", "sizes": "192x192", "type": "image/png" },
-    { "src": "/icon-512.png?v=32", "sizes": "512x512", "type": "image/png" }
+    { "src": "/icon-192.png?v=35", "sizes": "192x192", "type": "image/png" },
+    { "src": "/icon-512.png?v=35", "sizes": "512x512", "type": "image/png" }
   ]
 }

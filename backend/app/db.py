@@ -4,6 +4,7 @@ import os
 import sqlite3
 from contextlib import contextmanager
 from pathlib import Path
+from time import monotonic
 
 DDL = """
 CREATE TABLE IF NOT EXISTS people (
@@ -97,11 +98,17 @@ class Database:
             from psycopg.rows import dict_row
             from psycopg_pool import ConnectionPool
 
+            def check_idle(conn):
+                last = getattr(conn, "_datimt_used", None)
+                if last is not None and monotonic() - last >= 20:
+                    ConnectionPool.check_connection(conn)
+
             self.pool = ConnectionPool(
                 self.url,
                 min_size=0,
                 max_size=5,
                 max_idle=60,
+                check=check_idle,
                 timeout=15,
                 kwargs={"row_factory": dict_row, "prepare_threshold": None},
                 open=True,
@@ -123,7 +130,8 @@ class Database:
                 if not tx.one(
                     "SELECT has_schema_privilege(current_schema(), 'CREATE') AS allowed"
                 )["allowed"]:
-                    for table in (
+                    # Validate all relations in a single round trip, without reading team data.
+                    tables = (
                         "people",
                         "sessions",
                         "limits",
@@ -133,8 +141,17 @@ class Database:
                         "scan_reviews",
                         "fault_reports",
                         "attendance",
-                    ):
-                        tx.run(f"SELECT 1 FROM {table} LIMIT 0")
+                        "folders",
+                        "folder_members",
+                        "document_folder",
+                        "scan_events",
+                        "config",
+                    )
+                    tx.run(
+                        " UNION ALL ".join(
+                            f"SELECT 1 FROM {name} WHERE FALSE" for name in tables
+                        )
+                    )
                     return
                 tx.run("SELECT pg_advisory_xact_lock(18340827)")
             for statement in DDL.split(";"):
@@ -145,7 +162,10 @@ class Database:
     def tx(self, write=False):
         if self.pool:
             with self.pool.connection() as c:
-                yield Tx(c, True)
+                try:
+                    yield Tx(c, True)
+                finally:
+                    c._datimt_used = monotonic()
         else:
             c = sqlite3.connect(self.path, timeout=12)
             c.row_factory = sqlite3.Row

@@ -11,6 +11,7 @@ import {
   ClipboardCheck,
 } from "lucide-react";
 import { api, Modal, Busy, useJob, Warn, Doc } from "./shared";
+import { useRefresh } from "./connection";
 import { reduce } from "./Scan";
 import "./field.css";
 type Staff = { id: string; name: string };
@@ -150,21 +151,33 @@ export function Attendance({ admin }: { admin: boolean }) {
     [success, notify] = useState("");
   const input = useRef<HTMLInputElement>(null);
   const { busy, err, run } = useJob();
+  const [syncError, syncWarn] = useState("");
   const seq = useRef(0);
   async function load() {
     const id = ++seq.current;
     const result = await api("attendance?day=" + day + "&offset=" + offset);
     if (id === seq.current) {
+      syncWarn("");
       records(result.rows);
       next(result.more);
     }
   }
   useEffect(() => {
     run(async () => {
-      await load();
-      roster(await api("attendance/roster"));
+      message("Đang tải…");
+      await Promise.all([load(), api("attendance/roster").then(roster)]);
     });
   }, [day, offset]);
+  useRefresh(async () => {
+    if (busy || draft) return;
+    try {
+      await load();
+    } catch {
+      syncWarn(
+        "Chưa cập nhật được danh sách. Kiểm tra kết nối rồi bấm Làm mới.",
+      );
+    }
+  }, 30000);
   function capture(file: File) {
     notify("");
     run(async () => {
@@ -315,11 +328,7 @@ export function Attendance({ admin }: { admin: boolean }) {
               disabled={busy}
               onClick={() =>
                 run(async () => {
-                  await api(
-                    "attendance/" + draft.id + "/discard",
-                    {},
-                    "POST",
-                  );
+                  await api("attendance/" + draft.id + "/discard", {}, "POST");
                   open(undefined);
                 })
               }
@@ -341,6 +350,7 @@ export function Attendance({ admin }: { admin: boolean }) {
       )}
       {busy && <Busy text={status || "Đang tải…"} />}
       <Warn text={err} />
+      <Warn text={syncError} />
       {success && <div className="tip">{success}</div>}
       <div className="apart wrap">
         <h2>{admin ? "Phiếu cả nhóm" : "Phiếu đã gửi"}</h2>

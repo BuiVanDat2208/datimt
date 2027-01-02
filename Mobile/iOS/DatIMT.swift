@@ -47,7 +47,7 @@ final class Workspace: UIViewController, WKNavigationDelegate, WKScriptMessageHa
         decisionHandler(trusted(action.request.url) || filePreview ? .allow : .cancel)
     }
     private func alert(_ message:String, retry:Bool = false) {
-        let a = UIAlertController(title:"DatIMT", message:message, preferredStyle:.alert)
+        let a = UIAlertController(title:"IMT Management", message:message, preferredStyle:.alert)
         if retry {
             a.addAction(UIAlertAction(title:"Thử lại", style:.default) { _ in self.web.load(URLRequest(url:self.base)) })
         }
@@ -88,7 +88,7 @@ final class Workspace: UIViewController, WKNavigationDelegate, WKScriptMessageHa
                         let dir = self.temp.appendingPathComponent(UUID().uuidString, isDirectory:true)
                         try FileManager.default.createDirectory(at:dir, withIntermediateDirectories:true)
                         var name = (http.suggestedFilename ?? "").replacingOccurrences(of:"/",with:"-")
-                        if !name.hasSuffix("."+ext) || name.hasPrefix(".") || name.utf8.count > 220 { name = "DatIMT."+ext }
+                        if !name.hasSuffix("."+ext) || name.hasPrefix(".") || name.utf8.count > 220 { name = "IMT Management."+ext }
                         let file = dir.appendingPathComponent(name)
                         try data.write(to:file,options:[.atomic,.completeFileProtection])
                         if share {

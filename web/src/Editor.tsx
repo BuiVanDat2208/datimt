@@ -1,3 +1,4 @@
+import { useRefresh } from "./connection";
 import React, { useEffect, useState, useRef } from "react";
 import QRCode from "qrcode";
 import {
@@ -355,13 +356,31 @@ export default function Editor({
   }
   const last = useRef(0),
     seq = useRef(0);
+  const active = useRef(false);
+  const writable = useRef(false);
   async function load(poll = false) {
+    if (poll && active.current) return;
+    active.current = true;
     const ticket = ++seq.current;
     try {
       const next = await api(
         path + (poll && last.current ? "?since=" + last.current : ""),
       );
       if (ticket !== seq.current) return;
+      if (next.same && next.permission) {
+        set((previous) =>
+          previous && previous.permission !== next.permission
+            ? { ...previous, permission: next.permission }
+            : previous,
+        );
+      }
+      const allowed = next.permission !== "view" && !next.closed;
+      if (writable.current && !allowed) {
+        edit(undefined);
+        rowOpen(null);
+        show("");
+      }
+      writable.current = allowed;
       if (!next.same && next.rev >= last.current) {
         set(next);
         last.current = next.rev;
@@ -371,22 +390,23 @@ export default function Editor({
       if (ticket !== seq.current) return;
       if (e.status === 404 || e.status === 403) {
         set(undefined);
+        last.current = 0;
+        rowOpen(null);
         show("");
         edit(undefined);
       }
       warn(message(e));
+    } finally {
+      if (ticket === seq.current) active.current = false;
     }
   }
   useEffect(() => {
-    load();
-    let t = setInterval(() => {
-      if (!document.hidden) load(true);
-    }, 5000);
+    void load();
     return () => {
-      clearInterval(t);
       seq.current++;
     };
   }, []);
+  useRefresh(() => load(true), 5000);
   useEffect(() => {
     if (info) {
       const t = setTimeout(() => notify(""), 3500);
