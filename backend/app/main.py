@@ -16,7 +16,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import Field
 from starlette.middleware.gzip import GZipMiddleware
 
-from . import auth, fieldwork, workspace, operations
+from . import auth, fieldwork, journal, notices, operations, projects, workspace
 from .auth import Model, admin, current, db_for, error, uid
 from .capacity import Capacity
 from .db import Database
@@ -32,9 +32,19 @@ async def lifespan(api):
         api.state.startup = asyncio.create_task(asyncio.to_thread(Database))
     else:
         api.state.db = Database()
+    api.state.notify_event = asyncio.Event()
+    task = (
+        asyncio.create_task(notices.worker(api.state))
+        if os.getenv("IMT_WEB_PUSH_KEY")
+        else None
+    )
+    api.state.notify_started = False
     try:
         yield
     finally:
+        if task:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
         if api.state.startup:
             try:
                 api.state.db = await api.state.startup
@@ -63,6 +73,9 @@ async def ready(state):
 app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
 app.add_middleware(GZipMiddleware, minimum_size=1024, compresslevel=4)
 app.include_router(operations.router)
+app.include_router(projects.router)
+app.include_router(journal.router)
+app.include_router(notices.router)
 app.include_router(auth.router)
 app.include_router(fieldwork.router)
 
@@ -87,6 +100,10 @@ async def headers(req: Request, call_next):
         )
     else:
         res = await req.app.state.capacity.dispatch(req, call_next)
+    if req.url.path.startswith("/api/") and req.app.state.db and res.status_code < 400:
+        if not req.app.state.notify_started or req.method == "POST":
+            req.app.state.notify_started = True
+            req.app.state.notify_event.set()
     res.headers.update(
         {
             "X-Frame-Options": "DENY",
@@ -230,7 +247,7 @@ def owner(d):
 
 @app.get("/api/health")
 def health():
-    return {"status": "ok", "version": "3.7"}
+    return {"status": "ok", "version": "3.8"}
 
 
 @app.get("/api/templates")
@@ -272,6 +289,7 @@ def new_folder(body: FolderName, u=Depends(current), db=Depends(db_for)):
         )
         if not row:
             error(409, "Bạn đã tạo thư mục tên này.")
+        auth.audit(t, row["id"], u, "project.create")
         return row
 
 
@@ -309,6 +327,9 @@ def assign(fid: str, body: Assignment, u=Depends(auth.manager), db=Depends(db_fo
             (body.person,),
         ):
             error(404, "Thành viên không hợp lệ.")
+        notices.notify(
+            t, body.person, "docs" if body.permission == "view" else "assignment"
+        )
         auth.audit(t, fid, u, "assign." + body.permission + "." + body.person)
         if body.permission == "none":
             t.run(
@@ -346,8 +367,9 @@ def activity(u=Depends(admin), db=Depends(db_for)):
 
 
 @app.get("/api/activity/{event}")
-def review(event: str, u=Depends(admin), db=Depends(db_for)):
+def review(event: str, u=Depends(auth.manager), db=Depends(db_for)):
     with db.tx() as t:
+        journal.allow_scan(t, u, event)
         row = t.one(
             """SELECT s.*,r.proposal,r.applied,r.revision,(r.photo IS NOT NULL) AS has_photo
         FROM scan_events s LEFT JOIN scan_reviews r ON s.id=r.event WHERE s.id=?""",
@@ -363,8 +385,9 @@ def review(event: str, u=Depends(admin), db=Depends(db_for)):
 
 
 @app.get("/api/activity/{event}/photo")
-def photo(event: str, u=Depends(admin), db=Depends(db_for)):
+def photo(event: str, u=Depends(auth.manager), db=Depends(db_for)):
     with db.tx() as t:
+        journal.allow_scan(t, u, event)
         row = t.one("SELECT photo FROM scan_reviews WHERE event=?", (event,))
         if not row or not row["photo"]:
             error(404, "Không có ảnh đối chiếu.")

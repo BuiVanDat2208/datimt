@@ -19,7 +19,7 @@ from fastapi import (
 from PIL import Image, ImageOps
 from pydantic import Field
 
-from . import auth, crew, location
+from . import auth, crew, location, notices
 from .auth import Model, current, db_for, error, uid
 
 VN = timezone(timedelta(hours=7))
@@ -211,6 +211,7 @@ def submit(eid: str, body: Members, u=Depends(current), db=Depends(db_for)):
             "UPDATE attendance SET state='pending',submitted=?,members=?,note=? WHERE id=?",
             (now(), json.dumps(people, ensure_ascii=False), note, eid),
         )
+        notices.leaders(t, u["id"], "check")
     return {"id": eid, "state": "pending"}
 
 
@@ -235,13 +236,14 @@ def review(eid: str, body: Decision, u=Depends(auth.manager), db=Depends(db_for)
     if body.state == "rejected" and not note:
         error(422, "Cần ghi lý do từ chối.")
     with db.tx(True) as t:
-        a = t.one("SELECT state FROM attendance WHERE id=?", (eid,), lock=True)
+        a = t.one("SELECT actor,state FROM attendance WHERE id=?", (eid,), lock=True)
         if not a or a["state"] != "pending":
             error(409, "Phiếu không còn chờ duyệt.")
         t.run(
             "UPDATE attendance SET state=?,reviewer=?,reviewed=?,decision=? WHERE id=?",
             (body.state, u["id"], now(), note, eid),
         )
+        notices.notify(t, a["actor"], "checked")
     return {"state": body.state}
 
 

@@ -1037,6 +1037,238 @@ def test_office_checkout(ops):
     assert len(ok(m.get(url + "/history"))["events"]) == 5
 
 
+def test_project_dashboard_and_report(ops, monkeypatch):
+    import json
+    from app import fieldwork
+    from pypdf import PdfReader
+
+    a, m, b, c, one, two, p, q = ops
+    profile = dict(name="Tòa M1 · Hà Nội", budget=12_000_000, location="Xã Gia Lâm")
+    assert b.post("/api/projects", json=profile).status_code == 403
+    pid = ok(m.post("/api/projects", json=profile))["id"]
+    assert a.post("/api/projects", json=profile).status_code == 409
+    path = "/api/projects/" + pid
+    member = f"/api/folders/{pid}/members"
+    assert b.get(path).status_code == 404
+    ok(m.post(member, json=dict(person=p, permission="edit")))
+    assert "budget" not in ok(b.get(path))["project"]
+    assert ok(m.get(path))["project"]["budget"] == 12000000
+    assert c.get(path).status_code == 404
+    assert c.get(path + "/reports").status_code == 404
+    assert c.post(path + "/reports", json={}).status_code == 404
+    assert pid not in [x["id"] for x in ok(c.get("/api/projects"))]
+    aid = ok(
+        m.post("/api/ops/assets", json=dict(name="Khoan 38", stock=4, unit="chiếc"))
+    )["id"]
+
+    def take(who, proj):
+        return who.post(
+            "/api/ops/loan",
+            data=dict(
+                id=auth.uid(),
+                asset=aid,
+                note="Sửa điện",
+                qty=1,
+                due=fieldwork.now() + 3600000,
+                project=proj,
+            ),
+            files=sample_photo(),
+        )
+
+    assert take(c, pid).status_code == 404
+    loan = ok(take(b, pid))["id"]
+    old = ok(take(b, ""))["id"]
+    target = "/api/ops/" + old + "/link"
+    assert b.post(target, json=dict(project=pid)).status_code == 403
+    ok(m.post(target, json=dict(project=pid)))
+    assert m.post(target, json=dict(project=one)).status_code == 409
+    scoped = "/api/ops/board?mode=stock&project=" + pid
+    assert len(ok(b.get(scoped))["rows"]) == 2
+    assert c.get(scoped).status_code == 404
+    assert not ok(a.get("/api/ops/board?mode=stock&project=" + two))["rows"]
+    tx = ok(
+        b.post(
+            "/api/ops/money",
+            data=dict(
+                id=auth.uid(),
+                project=pid,
+                kind="expense",
+                note="=SUM(5,5)",
+                lines=json.dumps(
+                    [
+                        dict(name="Dây điện", qty=2, price=55000),
+                        dict(name="Ốc vít", qty=2, price=1000),
+                    ]
+                ),
+            ),
+            files=sample_photo(),
+        )
+    )
+    assert ok(a.get(path))["totals"]["expense"] == 0
+    ok(m.post("/api/ops/" + tx["id"] + "/review", json=dict(accept=True)))
+    assert ok(a.get(path))["totals"]["expense"] == 112000
+    assert (
+        a.post(
+            path + "/reports", json={"start": "2027-03-01", "end": "2027-02-01"}
+        ).status_code
+        == 422
+    )
+    empty = ok(m.post(path + "/reports", json=dict(end="2000-01-01")))
+    assert empty["totals"]["expense"] == 0 and empty["totals"]["borrowed"] == 2
+    snap = ok(m.post(path + "/reports", json=dict(note="Kiểm tra & nghiệm thu")))
+    url = "/api/project-reports/" + snap["id"]
+    personal = ok(b.post(path + "/reports", json={}))
+    assert len(ok(b.get(path + "/reports"))["rows"]) == 1
+    assert len(ok(m.get(path + "/reports"))["rows"]) == 3
+    for who in [b, c]:
+        assert who.get(url + "/xlsx").status_code == 404
+        assert who.get(url + "/pdf").status_code == 404
+    ok(b.post("/api/ops/" + loan + "/return", files=sample_photo()))
+    ok(a.post("/api/ops/" + loan + "/review", json=dict(accept=True)))
+    assert ok(a.get(path))["totals"]["borrowed"] == 1
+    ok(a.patch(path, json={**profile, "name": "Tên sau khi đổi"}))
+    x = a.get(url + "/xlsx")
+    assert x.headers["cache-control"] == "private, no-store"
+    book = openpyxl.load_workbook(io.BytesIO(x.content))
+    assert (
+        len(book.worksheets) == 4 and book.worksheets[0]["A2"].value == profile["name"]
+    )
+    assert (
+        book["Thu chi"]["E5"].data_type == "s" and book["Thu chi"]["F5"].value == 112000
+    )
+    assert book["Mượn trả"]["G5"].value == "Đang mượn"
+    assert len(PdfReader(io.BytesIO(m.get(url + "/pdf").content)).pages) >= 4
+    ok(a.post(member, json=dict(person=p, permission="none")))
+    assert b.get("/api/project-reports/" + personal["id"] + "/xlsx").status_code == 404
+    assert b.get(scoped).status_code == 404
+    ok(b.post("/api/ops/" + old + "/return", files=sample_photo()))
+
+
+def test_notice_permissions(ops, monkeypatch):
+    from app import notices
+    from cryptography.hazmat.primitives.asymmetric import ec
+    from cryptography.hazmat.primitives import serialization as s
+    import base64, requests
+
+    a, m, b, c, one, two, p, q = ops
+    key = ec.generate_private_key(ec.SECP256R1())
+    encode = lambda x: base64.urlsafe_b64encode(x).decode().rstrip("=")
+    monkeypatch.setenv(
+        "IMT_WEB_PUSH_KEY",
+        encode(
+            key.private_bytes(s.Encoding.DER, s.PrivateFormat.PKCS8, s.NoEncryption())
+        ),
+    )
+    private = ec.generate_private_key(ec.SECP256R1())
+    body = dict(
+        endpoint="https://fcm.googleapis.com/test-only",
+        p256dh=encode(
+            private.public_key().public_bytes(
+                s.Encoding.X962, s.PublicFormat.UncompressedPoint
+            )
+        ),
+        auth=encode(secrets.token_bytes(16)),
+    )
+    assert (
+        b.post(
+            "/api/notices/enable",
+            json={**body, "endpoint": "https://example.org/not-supported"},
+        ).status_code
+        == 422
+    )
+    ok(b.post("/api/notices/enable", json=body))
+    assert (
+        ok(b.get("/api/notices"))["linked"] and not ok(c.get("/api/notices"))["linked"]
+    )
+    assert len(ok(b.get("/api/notices"))["publicKey"]) == 87
+    sent = []
+
+    def fake(self, url, **kwargs):
+        sent.append(kwargs["data"])
+        result = requests.Response()
+        result._content = b""
+        result.status_code = 201
+        return result
+
+    monkeypatch.setattr(requests.Session, "post", fake)
+    ok(b.post("/api/notices/test", json={}))
+    assert len(sent) == 1 and b"IMT Management" not in sent[0]
+    with app.state.db.tx(True) as t:
+        notices.notify(t, p, "assignment")
+    notices.dispatch(app.state.db)
+    assert len(sent) >= 2
+    ok(b.post("/api/notices/seen", json={}))
+    assert all(x["seen"] for x in ok(b.get("/api/notices"))["rows"])
+    ok(b.post("/api/notices/disable", json={}))
+    assert not ok(b.get("/api/notices"))["linked"]
+
+
+def test_journal_2000(ops):
+    a, m, b, c, one, two, p, q = ops
+    assert b.get("/api/journal?demo=true").status_code == 403
+    assert b.get("/api/journal/teams").status_code == 403
+    assert (
+        b.post("/api/journal/teams", json={"actors": [p], "team": "A"}).status_code
+        == 403
+    )
+
+    def demo(**args):
+        return ok(m.get("/api/journal", params={"demo": True, **args}))
+
+    d = demo()
+    assert d["total"] == 2000 and len(d["rows"]) == 25
+    assert len({g["pid"] for g in d["groups"]}) == 20
+    assert len({g["actor"] for g in d["groups"]}) == 100
+    assert demo(team="Tổ 1")["total"] == 400
+    assert demo(project="p1")["total"] == 100
+    assert demo(actor="nv1")["total"] == 20
+    assert demo(project="p1", actor="nv1")["total"] == 5
+    assert demo(project="p1", actor="nv21")["total"] == 0
+    assert demo(page=80)["rows"][-1]["id"] == "BC-1-1"
+    assert demo(q="BC-20-100")["total"] == 1
+    assert demo(q="%")["total"] == 0
+    assert m.get("/api/journal?start=2027-02-30").status_code == 422
+    assert not ok(m.get("/api/journal?actor=nv1"))["total"]
+    created = ok(m.get("/api/journal?category=project&project=" + one))["rows"][0]
+    assert created["account"] == "super37"
+    ok(m.post("/api/journal/teams", json={"actors": [p, q], "team": "Tổ lạnh"}))
+    assert (
+        len([r for r in ok(m.get("/api/journal/teams")) if r["team"] == "Tổ lạnh"]) == 2
+    )
+    import time
+
+    with app.state.db.tx(True) as t:
+        personal = auth.uid()
+        t.run("INSERT INTO folders VALUES(?,?,?,?)", (personal, "Private test", p, 1))
+        for fid in [personal, one]:
+            doc = auth.uid()
+            t.run(
+                "INSERT INTO documents VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+                (doc, "test", p, "x.xlsx", b"data", "{}", "{}", 1, 0, 0, p),
+            )
+            t.run("INSERT INTO document_folder VALUES(?,?)", (doc, fid))
+            eid = auth.uid()
+            t.run(
+                "INSERT INTO scan_events VALUES(?,?,?,?,?,?,?,?)",
+                (eid, doc, p, int(time.time() * 1000), "sheet", 1, "OK", 1),
+            )
+            t.run(
+                "INSERT INTO scan_reviews VALUES(?,?,?,?,?)",
+                (eid, b"test", "{}", None, None),
+            )
+            if fid == personal:
+                secret = eid
+    ok(a.post("/api/journal/teams", json={"actors": [p], "team": "Tổ điện"}))
+    args = {"actor": p, "category": "scan", "team": "Tổ lạnh"}
+    assert len(ok(a.get("/api/journal", params=args))["rows"]) == 2
+    match = ok(m.get("/api/journal", params=args))["rows"]
+    assert len(match) == 1 and match[0]["id"] == eid
+    for path in ["", "/photo"]:
+        assert m.get("/api/activity/" + secret + path).status_code == 404
+        assert m.get("/api/activity/" + eid + path).status_code == 200
+        assert b.get("/api/activity/" + eid + path).status_code == 403
+
+
 def test_role_revocation(ops):
     a, m, b, c, one, two, p, q = ops
     ok(a.patch("/api/people/" + p, json=dict(role="manager")))

@@ -1,4 +1,4 @@
-# IMT Management 3.7 · Sổ biên bản dùng chung
+# IMT Management 3.8 · Sổ biên bản dùng chung
 
 [**Mở ứng dụng**](https://datimt-scan-v2.onrender.com/) · [Web](web/) · [Máy chủ](backend/app/) · [Android](Mobile/Android/) · [iOS](Mobile/iOS/) · [Mẫu Excel](backend/templates/)
 
@@ -6,7 +6,36 @@ IMT Management giúp đội kỹ thuật chụp ghi chép viết tay, đối chi
 
 > **Đang tìm mã nguồn trên GitHub?** Chọn nhánh [`datimt-scan-v2`](https://github.com/BuiVanDat2208/datimt/tree/datimt-scan-v2). Tên nhánh được giữ từ phiên bản trước để dịch vụ Render tiếp tục dùng đúng nguồn.
 
-## IMT Management 3.7
+## Nhật ký tải lên
+
+Trong **Biên bản → Nhật ký tải lên**, quản trị và quản lý có thể xem theo dự án, nhóm hoặc người gửi, rồi chọn một dòng để lọc tiếp. Số lượt tính trên toàn bộ kết quả. Danh sách chi tiết hiển thị 25 lượt mỗi trang theo giờ Việt Nam.
+
+- Bấm **Giả lập 20 dự án** để thực hành trên 2.000 báo cáo, 5 tổ và 100 người gửi. Chọn **Dự án 1** để xem 100 lượt, chọn **Nhân viên 1** để xem 5 lượt của người này trong dự án. Bấm **Thoát giả lập** để trở về dữ liệu thật. Chế độ này chỉ tạo dòng minh họa để lọc, không lưu vào dự án hay gửi thông báo.
+- Trong **Xếp nhóm**, chọn một hoặc nhiều tài khoản và nhập tên tổ. Mỗi người thuộc một nhóm thống kê tại một thời điểm. Thay đổi áp dụng cho lượt mới. Lượt chưa có nhóm giữ nhãn **Chưa xếp nhóm**. Quyền truy cập vẫn do **Phân công** quyết định.
+- **Bộ lọc** cho phép chọn khoảng ngày và loại hoạt động. Chọn **Báo cáo** để chỉ đếm báo cáo đã lập, **Tạo dự án** để xem ai khởi tạo từ bản 3.8. Với dữ liệu cũ thiếu thông tin người tạo, hệ thống không suy đoán từ chủ thư mục.
+- Tìm theo tài khoản, mã báo cáo, tên biên bản hoặc dự án. Chọn **Đối chiếu** để xem dữ liệu đọc ảnh hoặc **Excel** và **PDF** để tải từng báo cáo thật. Quản lý chỉ xem nhật ký của dự án chung, quản trị có thể xem cả thư mục riêng. Nhân viên không được xem nhật ký tổng.
+
+## Quản lý dự án
+
+- Vào **Dự án → Tạo dự án**, đặt tên, địa điểm, ngân sách và **Phân công**. Thư mục chung đang có dùng lại được. Quyền chỉ xem dành cho biên bản. Nhân viên có quyền tạo và sửa xem được các phiếu và báo cáo của mình trong dự án.
+- Chọn **Thu chi** hoặc **Mượn đồ** trong dự án. Với phiếu mượn cũ, quản lý lọc **Chưa gắn dự án** trong Kho rồi gắn đúng dự án một lần.
+- Vào **Báo cáo → Lập báo cáo** để chốt số liệu theo thời gian lập phiếu, ghi chú và tải Excel hoặc PDF. Chỉ phiếu đã duyệt được cộng tiền. Vật dụng còn mượn được liệt kê cả khi mượn trước kỳ. Báo cáo đã lưu giữ nguyên khi có thay đổi về sau.
+
+## Thông báo trên điện thoại
+
+Mở [IMT Management](https://datimt-scan-v2.onrender.com/) bằng Chrome trên Android. Trên iPhone từ iOS 16.4, mở bằng Safari, chọn Chia sẻ → Thêm vào Màn hình chính, sau đó mở biểu tượng IMT. Đăng nhập, bấm chuông → **Bật thông báo** → cho phép → **Gửi thử** trên từng thiết bị.
+
+- Web Push hỗ trợ phiên bản mới, phân công, phiếu chờ duyệt, kết quả duyệt và nhắc trả đồ. Tin ngắn không chứa tiền, hình ảnh công việc, tên người hay GPS. Hình thức hiển thị do hệ điều hành quyết định.
+- Đăng xuất hoặc hết phiên sẽ ngừng nhận tin đẩy của phiên đó. Hãy bật lại sau khi đăng nhập. Render miễn phí có thể ngủ khiến nhắc hạn đến muộn.
+- Bản cài Android và iOS có hộp tin khi mở và nhắc trả tại máy. Dùng bản web đã thêm vào màn hình chính để nhận đủ loại tin khi đóng. IPA chưa ký cần chữ ký Apple trước khi cài.
+
+## Cấu hình 3.8
+
+- Dùng DDL trong `backend/app/ops_schema.py` trên cơ sở dữ liệu 3.7 trước khi đổi máy chủ. Cấp SELECT và INSERT trên sáu bảng mới, UPDATE trên project_info, notices và push_devices, DELETE trên push_devices. Giữ nguyên khóa mã hóa dữ liệu đang dùng.
+- Đặt `IMT_WEB_PUSH_KEY` là khóa VAPID P-256 riêng, DER mã hóa base64url, trong biến môi trường bảo mật của máy chủ. Không đưa khóa vào Git hoặc giao diện web. Giữ nguyên khóa qua các lần triển khai. Cập nhật VERSION trong `notices.py` khi phát hành để tạo tin cập nhật một lần cho mỗi tài khoản đang hoạt động.
+- Kiểm thử bằng cơ sở dữ liệu tạm, xem `test_journal_2000` trong `backend/tests/test_app.py`. Không chạy tập kiểm thử ghi dữ liệu trên dịch vụ thật.
+
+## Phân quyền và vận hành
 
 
 - **Thành viên** cho phép quản trị viên tạo tài khoản quản lý hoặc đổi quyền tài khoản đang có. Đổi quyền sẽ đăng xuất tài khoản đó.
@@ -18,9 +47,9 @@ IMT Management giúp đội kỹ thuật chụp ghi chép viết tay, đối chi
 ### Cài đặt và nhắc hạn
 
 - [Web IMT Management](https://datimt-scan-v2.onrender.com/) hiển thị nhắc quá hạn trong ứng dụng. Mở phiếu đang mượn và nhập tệp lịch .ics để nhận lời nhắc từ ứng dụng lịch. Nếu trả sớm, cần xóa lịch đã nhập.
-- [Android 3.7 đã ký](https://github.com/BuiVanDat2208/datimt/releases/download/v3.7.0/IMT_Management_3.7.apk) cập nhật được từ APK 3.5 cùng chữ ký. SHA-256 `ae21d514e9a4c699f7be1d678988ce6a0d7806b652f8cfceb2f43f371df28bc8`.
-- [Bản iOS chưa ký](https://github.com/BuiVanDat2208/datimt/releases/tag/v3.7.0) cần ký bằng tài khoản Apple phù hợp trước khi cài. Có thể dùng web trên Safari ngay.
-- Bản cài 3.7 đặt lịch cục bộ trên điện thoại. Cho phép thông báo khi mượn hoặc mở phiếu và bấm **Bật nhắc trên máy**. Khi trả trên thiết bị khác, mở lại ứng dụng để đồng bộ. Đăng xuất xóa lịch trên thiết bị. Android nhắc lại theo ngày và có thể bị hệ điều hành trì hoãn. iOS lên lịch tối đa 60 thông báo gần nhất cho tối đa ba lần mỗi phiếu sau mỗi lần đồng bộ.
+- [Android 3.8 đã ký](https://github.com/BuiVanDat2208/datimt/releases/download/v3.8.0/IMT_Management_3.8.apk) cập nhật được từ APK 3.5 cùng chữ ký. SHA-256 `13846b56a5ae7bd25515addab2c21be93913428b73936755a93ffb61c30f6901`.
+- [Bản iOS chưa ký](https://github.com/BuiVanDat2208/datimt/releases/tag/v3.8.0) cần ký bằng tài khoản Apple phù hợp trước khi cài. Có thể dùng web trên Safari ngay.
+- Bản cài 3.8 đặt lịch cục bộ trên điện thoại. Cho phép thông báo khi mượn hoặc mở phiếu và bấm **Bật nhắc trên máy**. Khi trả trên thiết bị khác, mở lại ứng dụng để đồng bộ. Đăng xuất xóa lịch trên thiết bị. Android nhắc lại theo ngày và có thể bị hệ điều hành trì hoãn. iOS lên lịch tối đa 60 thông báo gần nhất cho tối đa ba lần mỗi phiếu sau mỗi lần đồng bộ.
 
 ### Triển khai an toàn
 
@@ -43,7 +72,7 @@ IMT Management giúp đội kỹ thuật chụp ghi chép viết tay, đối chi
 - Đổi tên hiển thị và biểu tượng trên web, Android và iOS. Tài khoản, dữ liệu, địa chỉ máy chủ và định danh ứng dụng được giữ nguyên.
 - Khi mở lại, ứng dụng dùng lại giao diện công khai đã tải nếu trình duyệt hỗ trợ. Phiên đăng nhập, danh sách nhân viên, biên bản và ảnh luôn lấy từ máy chủ. Render Free có thể cần thời gian khởi động sau thời gian nghỉ.
 - Khi mạng trở lại, ứng dụng kết nối lại và làm mới dữ liệu. Nếu bạn gặp lỗi khi lưu, hãy đối chiếu ô trước khi bấm lưu lại. Ứng dụng chỉ tự thử lại khi đọc dữ liệu.
-- Trang chủ tải thư mục và danh sách trong cùng yêu cầu kiểm tra phiên. Nhật ký ảnh chỉ tải khi quản trị mở. Chấm công và biên bản tự cập nhật khi quay lại. Các yêu cầu đọc ảnh được xếp hàng riêng để người khác vẫn có thể làm việc.
+- Trang chủ tải thư mục và danh sách trong cùng yêu cầu kiểm tra phiên. Nhật ký chỉ tải khi quản trị hoặc quản lý mở. Chấm công và biên bản tự cập nhật khi quay lại. Các yêu cầu đọc ảnh được xếp hàng riêng để người khác vẫn có thể làm việc.
 
 ## Chấm công nhóm và ghi nhận lỗi máy
 
@@ -69,7 +98,7 @@ Khi nâng cấp PostgreSQL với tài khoản chạy ứng dụng chỉ có quy�
 - Hỗ trợ bảng lặp của mẫu VRV/VRF, nghiệm thu, nhật ký hiện trường, kiểm tra chất lượng và phiếu nhập kho. Mẫu Excel có bố cục hoặc công thức riêng có thể cần thêm dòng trống trong mẫu gốc. Word và PDF vẫn điền theo vị trí.
 - Trên điện thoại, chọn **Từng dòng** để xem số đo, chạm một thẻ để xem đủ các cột. Chọn **Bảng Excel** để xem toàn trang. Quản trị viên xem lại từng ảnh và kết quả tại **Nhật ký tải lên**. AI có thể đọc sai chữ hoặc số đo, hãy đối chiếu trước khi chốt.
 
-[**Cài bản 3.7 cho điện thoại**](https://github.com/BuiVanDat2208/datimt/releases/tag/v3.7.0) · Cập nhật APK trên Android để chấm công bằng GPS.
+[**Cài bản 3.8 cho điện thoại**](https://github.com/BuiVanDat2208/datimt/releases/tag/v3.8.0) · Cập nhật APK trên Android để chấm công bằng GPS.
 
 ## Cập nhật 3.1
 
@@ -92,7 +121,7 @@ Người dùng bản trực tuyến không cần cài máy chủ hay nhập khó
 1. Quản trị viên vào **Thành viên → Thêm người**. Cấp tài khoản riêng cho từng nhân viên để nhật ký ghi đúng người gửi. Nhân viên đổi mật khẩu tạm khi đăng nhập lần đầu.
 2. Vào **Biên bản → Thư mục → Tạo mới**. Đặt tên theo công trình hoặc nhóm việc, chẳng hạn *Tòa A · Bảo trì tháng 1*.
 3. Mở thư mục, chọn **Phân công** và cấp quyền theo bảng bên dưới. Quyền áp dụng cho cả biên bản hiện có và biên bản tạo sau này.
-4. Xem **Nhật ký tải lên** để tra cứu 300 lượt đọc gần nhất theo người gửi, thời điểm, biên bản và kết quả. Mở **Lịch sử** trong từng biên bản để kiểm tra thay đổi đã lưu.
+4. Xem **Nhật ký tải lên** để tra cứu các lượt tải lên theo người gửi, thời điểm, biên bản và kết quả. Mở **Lịch sử** trong từng biên bản để kiểm tra thay đổi đã lưu.
 
 | Quyền trong thư mục | Xem và xuất | Tạo và sửa | Phân công |
 | --- | :---: | :---: | :---: |
@@ -132,7 +161,7 @@ Tệp mẫu tối đa **8 MB**, tệp nguồn tối đa **12 MB**. Kho mã có [
 
 Máy chủ lưu tài khoản, mật khẩu đã băm, mẫu gốc, dữ liệu điền, quyền truy cập và lịch sử. Khi chọn đọc AI, ứng dụng gửi ảnh đã xử lý, PDF hoặc nội dung trích từ tệp Office cùng thông tin mẫu tới Gemini. Chỉ gửi tài liệu bạn có quyền xử lý. Có thể nhập tay mà không gọi AI.
 
-Nhật ký ghi tài khoản đang đăng nhập và cách chọn tệp. Một lượt đọc có thể xuất hiện trong nhật ký dù người gửi chưa lưu đề xuất. Kể từ bản 3.1, khi bấm đọc ảnh, máy chủ lưu bản JPEG đã xử lý cùng đề xuất và kết quả xác nhận trong cơ sở dữ liệu nhóm, kể cả khi người dùng chưa lưu đề xuất. Chỉ quản trị viên được xem lại ảnh tại **Nhật ký tải lên**. Ảnh cũ trước bản 3.1 không thể khôi phục qua nhật ký. Chưa có tính năng tự xóa theo thời hạn. Tệp PDF và Office dùng làm nguồn đọc không có ảnh đối chiếu trong nhật ký.
+Nhật ký ghi tài khoản đang đăng nhập và cách chọn tệp. Một lượt đọc có thể xuất hiện trong nhật ký dù người gửi chưa lưu đề xuất. Kể từ bản 3.1, khi bấm đọc ảnh, máy chủ lưu bản JPEG đã xử lý cùng đề xuất và kết quả xác nhận trong cơ sở dữ liệu nhóm, kể cả khi người dùng chưa lưu đề xuất. Quản trị viên và quản lý trong phạm vi được phép xem lại ảnh tại **Nhật ký tải lên**. Ảnh cũ trước bản 3.1 không thể khôi phục qua nhật ký. Chưa có tính năng tự xóa theo thời hạn. Tệp PDF và Office dùng làm nguồn đọc không có ảnh đối chiếu trong nhật ký.
 
 ---
 
@@ -230,10 +259,10 @@ Cần JDK 21, Android SDK Platform 35, Build Tools 35.0.0, Python 3 và Bash. Đ
 bash Mobile/Android/build.sh
 ```
 
-Tập lệnh tạo `Mobile/Android/IMT_Management_3.7.apk` và kiểm tra chữ ký. Dùng cùng khóa ký khi phát hành bản cập nhật cho người đã cài APK.
+Tập lệnh tạo `Mobile/Android/IMT_Management_3.8.apk` và kiểm tra chữ ký. Dùng cùng khóa ký khi phát hành bản cập nhật cho người đã cài APK.
 
 ### iPhone và iPad từ iOS 16
 
-Mở [DatIMT.xcodeproj](Mobile/iOS/DatIMT.xcodeproj/) bằng Xcode trên macOS. Chọn **Signing & Capabilities → Team**, đặt Bundle Identifier phù hợp rồi chạy trên thiết bị. Cần ký với tài khoản Apple phù hợp để phân phối. [Trang phát hành](https://github.com/BuiVanDat2208/datimt/releases/tag/v3.7.0) có mã nguồn và IPA chưa ký.
+Mở [DatIMT.xcodeproj](Mobile/iOS/DatIMT.xcodeproj/) bằng Xcode trên macOS. Chọn **Signing & Capabilities → Team**, đặt Bundle Identifier phù hợp rồi chạy trên thiết bị. Cần ký với tài khoản Apple phù hợp để phân phối. [Trang phát hành](https://github.com/BuiVanDat2208/datimt/releases/tag/v3.8.0) có mã nguồn và IPA chưa ký.
 
 Trước khi triển khai rộng, thử chụp ảnh, xoay ảnh, lưu tệp và chia sẻ trên thiết bị thật của nhóm.

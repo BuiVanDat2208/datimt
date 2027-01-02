@@ -120,6 +120,7 @@ public final class Main extends Activity {
                 catch(Exception e){note("Không thể đặt lịch nhắc. Mở Kho để thử lại.");}
             });
         }
+        @JavascriptInterface public boolean projectReports(){return true;}
         @JavascriptInterface public void exportDocument(String payload){
             runOnUiThread(()->{
                 if(isFinishing() || exporting || saving!=null || web.getUrl()==null || !trusted(Uri.parse(web.getUrl()))) return;
@@ -128,10 +129,13 @@ public final class Main extends Activity {
                     String id=j.getString("doc");
                     if(!id.matches("[a-f0-9]{24}")) return;
                     String url=HOME+"api/docs/"+id+"/download?original="+j.getBoolean("original");
-                    String cookie=CookieManager.getInstance().getCookie(url);
+                    String format=j.optString("report","");
+                    if(!format.isEmpty() && !"xlsx".equals(format) && !"pdf".equals(format))return;
+                    final String target=format.isEmpty()?url:HOME+"api/project-reports/"+id+"/"+format;
+                    String cookie=CookieManager.getInstance().getCookie(target);
                     boolean share=j.getBoolean("share");
                     exporting=true;
-                    new Thread(()->download(url,cookie,share)).start();
+                    new Thread(()->download(target,cookie,share)).start();
                 }catch(Exception ex){note("Không thể xuất biên bản.");}
             });
         }

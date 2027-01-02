@@ -251,9 +251,15 @@ function Decision({ a, reload }: { a: Ticket; reload: () => Promise<void> }) {
     </div>
   );
 }
-export function Attendance({ admin }: { admin: boolean }) {
-  const [site, setSite] = useState(""),
-    [project, setProject] = useState(""),
+export function Attendance({
+  admin,
+  initial,
+}: {
+  admin: boolean;
+  initial?: Staff;
+}) {
+  const [site, setSite] = useState(initial?.name || ""),
+    [project, setProject] = useState(initial?.id || ""),
     [projects, dirs] = useState<Staff[]>([]),
     [action, setAction] = useState("in"),
     [draft, open] = useState<Ticket>(),

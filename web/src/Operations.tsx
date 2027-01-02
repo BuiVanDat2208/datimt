@@ -3,14 +3,10 @@ import {
   Camera,
   Plus,
   Package,
-  Wallet,
   ChevronRight,
-  ArrowUpRight,
-  Clock3,
   ReceiptText,
   Check,
   RefreshCw,
-  ArrowLeft,
   BellRing,
   Trash2,
   ImagePlus,
@@ -49,6 +45,7 @@ type Row = {
   author: string;
   created: number;
   project_name: string;
+  project: string | null;
   amount: number;
   items: Line[];
   note: string;
@@ -71,6 +68,7 @@ type History = {
   events: { created: number; name: string; action: string }[];
 };
 const labels: Record<string, string> = {
+  link: "Gắn dự án",
   loan: "Mượn đồ",
   expense: "Chi mua vật tư",
   income: "Thu tiền",
@@ -270,11 +268,13 @@ function Entry({
                 defaultValue={project || data.projects[0]?.id}
                 required
               >
-                {data.projects.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name}
-                  </option>
-                ))}
+                {data.projects
+                  .filter((p) => !project || p.id === project)
+                  .map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name}
+                    </option>
+                  ))}
               </select>
             </label>
             <label>
@@ -364,6 +364,26 @@ function Entry({
         ) : (
           <>
             <label>
+              Dự án sử dụng
+              <select
+                name="project"
+                defaultValue={project === "none" ? "" : project}
+              >
+                {(!project || project === "none") && (
+                  <option value="">Văn phòng · Chưa gắn dự án</option>
+                )}
+                {data.projects
+                  .filter(
+                    (p) => !project || project === "none" || p.id === project,
+                  )
+                  .map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name}
+                    </option>
+                  ))}
+              </select>
+            </label>
+            <label>
               Vật dụng
               <select
                 name="asset"
@@ -433,13 +453,16 @@ function Detail({
   close,
   finish,
   back,
+  projects,
 }: {
+  projects: Project[];
   r: Row;
   me: Person;
   close: () => void;
   finish: (s: string) => void;
   back: () => void;
 }) {
+  const [target, attach] = useState("");
   const [data, show] = useState<History>(),
     [note, write] = useState("");
   const { busy, run, err } = useJob();
@@ -479,6 +502,43 @@ function Detail({
         </div>
       ))}
       {r.due && <b>Hạn trả · {date(r.due)}</b>}
+      {r.kind === "loan" &&
+        !r.project &&
+        me.role !== "member" &&
+        projects.length > 0 && (
+          <div className="line37 stack">
+            <label>
+              Gắn phiếu vào dự án
+              <select value={target} onChange={(e) => attach(e.target.value)}>
+                <option value="">Chọn dự án</option>
+                {projects.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <button
+              disabled={!target || busy}
+              onClick={() =>
+                run(async () => {
+                  if (
+                    !confirm(
+                      "Gắn vào " +
+                        projects.find((p) => p.id === target)?.name +
+                        "? Phiếu chỉ được gắn một lần.",
+                    )
+                  )
+                    return;
+                  await api(path + "/link", { project: target });
+                  finish("Đã gắn phiếu vào dự án.");
+                })
+              }
+            >
+              Xác nhận gắn dự án
+            </button>
+          </div>
+        )}
       {r.reason && (
         <p>
           {r.reviewer} · {r.reason}
@@ -587,9 +647,19 @@ function Summary({ a }: { a: Amounts }) {
     </div>
   );
 }
-export default function Operations({ mode, me }: { mode: string; me: Person }) {
+export default function Operations({
+  mode,
+  me,
+  scope = "",
+  changed,
+}: {
+  mode: string;
+  me: Person;
+  scope?: string;
+  changed?: () => void;
+}) {
   const [data, show] = useState<Info>(),
-    [project, filter] = useState(""),
+    [project, filter] = useState(scope),
     [offset, page] = useState(0),
     [form, open] = useState(""),
     [row, inspect] = useState<Row>(),
@@ -635,6 +705,7 @@ export default function Operations({ mode, me }: { mode: string; me: Person }) {
     open("");
     inspect(undefined);
     notify(s);
+    changed?.();
     if (offset) page(0);
     else void load();
     if (stock)
@@ -658,10 +729,16 @@ export default function Operations({ mode, me }: { mode: string; me: Person }) {
     <section className="ops37 stack">
       <div className="apart wrap">
         <div>
-          <div className="eyebrow">
-            {lead ? "Quản lý · Tổng quan" : "Công việc của tôi"}
-          </div>
-          <h1>{stock ? "Kho văn phòng" : "Thu chi dự án"}</h1>
+          {!scope && (
+            <div className="eyebrow">
+              {lead ? "Quản lý · Tổng quan" : "Công việc của tôi"}
+            </div>
+          )}
+          {scope ? (
+            <h2>{stock ? "Mượn trả" : "Thu chi"}</h2>
+          ) : (
+            <h1>{stock ? "Kho văn phòng" : "Thu chi dự án"}</h1>
+          )}
         </div>
         <div className="row wrap">
           <button
@@ -701,33 +778,55 @@ export default function Operations({ mode, me }: { mode: string; me: Person }) {
       )}
       {data && (
         <>
+          {stock && !scope && (
+            <select
+              aria-label="Lọc theo dự án"
+              value={project}
+              onChange={(e) => {
+                filter(e.target.value);
+                page(0);
+              }}
+            >
+              <option value="">Toàn bộ kho</option>
+              <option value="none">Chưa gắn dự án</option>
+              {data.projects.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+            </select>
+          )}
           {stock ? (
             <>
-              <div className="hero37">
-                <div>
-                  <small>Vật dụng trong kho</small>
-                  <strong>{data.assets.length} loại</strong>
-                  <small>
-                    {supportsAlarms()
-                      ? "Máy sẽ xin phép nhắc khi mượn đồ."
-                      : "Mở phiếu mượn để thêm hạn trả vào lịch điện thoại."}
-                  </small>
-                </div>
-                <Boxes />
-              </div>
-              <div className="stock37">
-                {data.assets.map((a) => (
-                  <div key={a.id}>
-                    <Package />
-                    <span>
-                      <b>{a.name}</b>
+              {!scope && (
+                <>
+                  <div className="hero37">
+                    <div>
+                      <small>Vật dụng trong kho</small>
+                      <strong>{data.assets.length} loại</strong>
                       <small>
-                        Còn {a.left} / {a.stock} {a.unit}
+                        {supportsAlarms()
+                          ? "Máy sẽ xin phép nhắc khi mượn đồ."
+                          : "Mở phiếu mượn để thêm hạn trả vào lịch điện thoại."}
                       </small>
-                    </span>
+                    </div>
+                    <Boxes />
                   </div>
-                ))}
-              </div>
+                  <div className="stock37">
+                    {data.assets.map((a) => (
+                      <div key={a.id}>
+                        <Package />
+                        <span>
+                          <b>{a.name}</b>
+                          <small>
+                            Còn {a.left} / {a.stock} {a.unit}
+                          </small>
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </>
+              )}
               {!data.assets.length && (
                 <p>
                   {lead
@@ -738,21 +837,23 @@ export default function Operations({ mode, me }: { mode: string; me: Person }) {
             </>
           ) : (
             <>
-              <select
-                aria-label="Dự án"
-                value={project}
-                onChange={(e) => {
-                  filter(e.target.value);
-                  page(0);
-                }}
-              >
-                <option value="">Tất cả dự án</option>
-                {data.projects.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name}
-                  </option>
-                ))}
-              </select>
+              {!scope && (
+                <select
+                  aria-label="Dự án"
+                  value={project}
+                  onChange={(e) => {
+                    filter(e.target.value);
+                    page(0);
+                  }}
+                >
+                  <option value="">Tất cả dự án</option>
+                  {data.projects.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name}
+                    </option>
+                  ))}
+                </select>
+              )}
               {sum && <Summary a={sum} />}
               <small>
                 {lead ? "Tổng hợp toàn dự án." : "Chỉ gồm phiếu của bạn."}{" "}
@@ -804,7 +905,9 @@ export default function Operations({ mode, me }: { mode: string; me: Person }) {
                 <span className="grow">
                   {stock ? r.name : labels[r.kind]}
                   <small>
-                    {r.author} · {r.project_name || r.qty + " " + r.unit}
+                    {r.author}
+                    {stock ? " · " + r.qty + " " + r.unit : ""}
+                    {!scope ? " · " + (r.project_name || "Chưa gắn dự án") : ""}
                   </small>
                   <small>
                     {r.due ? "Hạn " + date(r.due) : date(r.created)}
@@ -844,6 +947,7 @@ export default function Operations({ mode, me }: { mode: string; me: Person }) {
           {row && (
             <Detail
               r={row}
+              projects={data.projects}
               me={me}
               close={() => inspect(undefined)}
               finish={finish}

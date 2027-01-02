@@ -24,6 +24,7 @@ final class Workspace: UIViewController, WKNavigationDelegate, WKScriptMessageHa
         try? FileManager.default.removeItem(at:temp)
         let c = WKWebViewConfiguration()
         c.userContentController.add(self, name:"DatIMTNative")
+        c.userContentController.add(self, name:"IMTReports")
         c.userContentController.add(self, name:"IMTReminders")
         web = WKWebView(frame:.zero,configuration:c)
         web.navigationDelegate = self
@@ -123,8 +124,13 @@ final class Workspace: UIViewController, WKNavigationDelegate, WKScriptMessageHa
         guard !loading,
               let body = message.body as? [String:Any], let id = body["doc"] as? String,
               id.range(of:"^[a-f0-9]{24}$",options:.regularExpression) != nil,
-              let share = body["share"] as? Bool, let original = body["original"] as? Bool,
-              let url = URL(string:"api/docs/\(id)/download?original=\(original)", relativeTo:base)?.absoluteURL else { return }
+              let share = body["share"] as? Bool, let original = body["original"] as? Bool else { return }
+        var path = "api/docs/\(id)/download?original=\(original)"
+        if message.name == "IMTReports" {
+            guard let format = body["report"] as? String, ["pdf","xlsx"].contains(format) else { return }
+            path = "api/project-reports/\(id)/\(format)"
+        }
+        guard let url = URL(string:path, relativeTo:base)?.absoluteURL else { return }
         loading = true
         web.configuration.websiteDataStore.httpCookieStore.getAllCookies { cookies in
             let auth = cookies.filter { $0.domain == self.base.host && $0.name == "datimt_session" }
