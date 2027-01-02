@@ -13,7 +13,17 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import Field
 
-from . import auth, continuation, forms, matching, orient, pdf_forms, vision
+from . import (
+    attachments,
+    auth,
+    continuation,
+    fieldwork,
+    forms,
+    matching,
+    orient,
+    pdf_forms,
+    vision,
+)
 from .auth import Model, admin, current, db_for, error, uid
 from .db import Database
 
@@ -27,6 +37,7 @@ async def lifespan(api):
 
 app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
 app.include_router(auth.router)
+app.include_router(fieldwork.router)
 
 
 @app.middleware("http")
@@ -47,7 +58,7 @@ async def headers(req: Request, call_next):
             "X-Content-Type-Options": "nosniff",
             "Referrer-Policy": "no-referrer",
             "Content-Security-Policy": "default-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self'; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; frame-src 'self' blob:",
-            "Permissions-Policy": "camera=(self), microphone=(), geolocation=()",
+            "Permissions-Policy": "camera=(self), microphone=(), geolocation=(self)",
             "Cache-Control": "private, no-store"
             if req.url.path.startswith("/api/")
             else "no-cache",
@@ -173,7 +184,7 @@ def owner(d):
 
 @app.get("/api/health")
 def health():
-    return {"status": "ok", "version": "3.3"}
+    return {"status": "ok", "version": "3.4"}
 
 
 @app.get("/api/templates")
@@ -411,11 +422,21 @@ def detail(did: str, since: int = 0, u=Depends(current), db=Depends(db_for)):
             if meta["rev"] == since:
                 return {"same": True}
         d = entry(t, did, u)
+        d["faults"] = t.one(
+            "SELECT COUNT(*) AS n FROM fault_reports WHERE doc=?", (did,)
+        )["n"]
         d["editor_name"] = t.one("SELECT name FROM people WHERE id=?", (d["editor"],))[
             "name"
         ]
         for i, sheet in enumerate(d["layout"]):
             sheet["table"] = continuation.table(sheet, d["entries"].get(str(i), {}))
+            if sheet["table"]:
+                _, heads, _ = matching.catalog(sheet, {}, True)
+                sheet["table"]["device"] = next(
+                    (c for c, h in heads.items() if matching.concept(h) == "device"),
+                    None,
+                )
+                sheet["table"]["headers"] = heads
             sheet.pop("context", None)
         return d
 
@@ -697,6 +718,7 @@ def scan(
     angle: int = Form(0),
     verify: bool = Form(False),
     by_label: bool = Form(False),
+    deep: bool = Form(False),
     camera: bool = Form(False),
     compare: bool = Form(False),
     append: bool = Form(False),
@@ -738,6 +760,9 @@ def scan(
     )
     event = uid()
     previous = d["entries"].get(str(sheet), {})
+    deep = deep and by_label and kind != "Tài liệu" and bool(continuation.table(s, {}))
+    if deep:
+        quota(db, u)
     picture = None
     if kind != "Tài liệu":
         try:
@@ -765,6 +790,7 @@ def scan(
                     instruction,
                     append,
                     previous,
+                    deep,
                 )
             else:
                 result = vision.suggest(
@@ -820,6 +846,7 @@ def scan(
 def download(did: str, original: bool = False, u=Depends(current), db=Depends(db_for)):
     with db.tx() as t:
         d = entry(t, did, u, original=True)
+        evidence = attachments.entries(t, did) if not original else []
     ext = d["filename"].split(".")[-1].lower()
     mime = {
         "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
@@ -838,6 +865,7 @@ def download(did: str, original: bool = False, u=Depends(current), db=Depends(db
         if ext == "xlsx":
             content = continuation.expanded(content, d["layout"])
         content = fn(content, d["layout"], d["entries"])
+        content = attachments.attach(content, ext, db, did, evidence)
     return Response(
         content,
         media_type=mime,

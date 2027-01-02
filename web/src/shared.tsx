@@ -24,6 +24,8 @@ export type Sheet = {
     next: number;
     columns: string[];
     numbered: boolean;
+    device?: string;
+    headers?: Record<string, string>;
   };
   name: string;
   path: string;
@@ -38,6 +40,7 @@ export type Sheet = {
   boxes: Record<string, number[]>;
 };
 export type Doc = {
+  faults?: number;
   folder?: string;
   folder_name?: string;
   id: string;

@@ -17,13 +17,15 @@
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>3.2</string>
+	<string>3.4</string>
 	<key>CFBundleVersion</key>
-    <string>320</string>
+    <string>340</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
-	<key>NSCameraUsageDescription</key>
-	<string>Chụp biên bản để đối chiếu thông số với mẫu.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+    <string>Ghi nhận vị trí khi bạn chụp ảnh chấm công tại công trình.</string>
+    <key>NSCameraUsageDescription</key>
+	<string>Chụp biên bản, ảnh lỗi máy và ảnh chấm công nhóm.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Chọn ảnh biên bản cần đọc.</string>
 	<key>UILaunchScreen</key>

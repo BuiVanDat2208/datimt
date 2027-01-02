@@ -46,6 +46,8 @@ import Editor from "./Editor";
 import "./style.css";
 import "./work.css";
 import "./imt.css";
+import { Attendance } from "./Fieldwork";
+import { Clock } from "lucide-react";
 
 type Session = { user: Person | null; setup: boolean; ai: boolean };
 const token = new URLSearchParams(location.hash.slice(1)).get("activate") || "";
@@ -943,6 +945,7 @@ function App() {
     [error, warn] = useState(""),
     [doc, open] = useState(pathDoc),
     [people, manage] = useState(false),
+    [clock, punch] = useState(false),
     [menu, show] = useState(false),
     [change, edit] = useState(false);
   const me = session?.user;
@@ -965,6 +968,7 @@ function App() {
   const go = (id: string) => {
     open(id);
     manage(false);
+    punch(false);
     show(false);
     history.replaceState({}, "", id ? "/?doc=" + id : "/");
   };
@@ -1015,9 +1019,22 @@ function App() {
             <Brand />
           </button>
           <nav>
-            <button className={!people ? "active" : ""} onClick={() => go("")}>
+            <button
+              className={!people && !clock ? "active" : ""}
+              onClick={() => go("")}
+            >
               <Files />
               Biên bản
+            </button>
+            <button
+              className={clock ? "active" : ""}
+              onClick={() => {
+                go("");
+                punch(true);
+              }}
+            >
+              <Clock />
+              Chấm công
             </button>
             {me.role === "admin" && (
               <button
@@ -1066,7 +1083,9 @@ function App() {
         </div>
       </header>
       <main>
-        {doc ? (
+        {clock ? (
+          <Attendance admin={me.role === "admin"} />
+        ) : doc ? (
           <Editor key={doc} id={doc} home={() => go("")} ai={session.ai} />
         ) : people ? (
           <People />

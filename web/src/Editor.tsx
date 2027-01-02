@@ -36,6 +36,7 @@ import {
   Warn,
 } from "./shared";
 import Scan from "./Scan";
+import { Faults } from "./Fieldwork";
 import { Positions, pos } from "./Pdf";
 
 function Workbook({
@@ -482,7 +483,10 @@ export default function Editor({
       throw e;
     }
   }
-  const vrv = !!s.table && s.fixed.A1?.includes("VRV/VRF");
+  const vrv =
+    !!s.table &&
+    s.fixed.A1?.includes("VRV/VRF") &&
+    s.fixed.L6 === "Dòng điện (A)";
   const table = s.table;
   const lineKeys = (n: number) => (table?.columns || []).map((c) => c + n);
   function editRow(n: number) {
@@ -585,6 +589,10 @@ export default function Editor({
                 Đặt ô PDF
               </button>
             )}
+            <button onClick={() => show("faults")}>
+              <Camera />
+              Ảnh lỗi máy{doc.faults ? " · " + doc.faults : ""}
+            </button>
             <button onClick={() => show("history")}>
               <History />
               Lịch sử
@@ -653,7 +661,10 @@ export default function Editor({
                   ]
                 : table.columns
                     .slice(0, 6)
-                    .map((c) => [c, s.fixed[c + (table.start - 1)] || c]);
+                    .map((c) => [
+                      c,
+                      table.headers?.[c] || s.fixed[c + (table.start - 1)] || c,
+                    ]);
               return (
                 <button
                   key={n}
@@ -838,6 +849,15 @@ export default function Editor({
           rev={doc.rev}
           refresh={load}
           close={close}
+        />
+      )}
+      {modal === "faults" && (
+        <Faults
+          doc={doc}
+          index={index}
+          canWrite={canWrite}
+          close={close}
+          refresh={load}
         />
       )}
       {modal === "scan" && (

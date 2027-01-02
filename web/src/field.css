@@ -1,0 +1,167 @@
+.clockpage {
+  max-width: 740px;
+  margin: 0 auto;
+  gap: 18px;
+  padding-bottom: 60px;
+  overflow-wrap: anywhere;
+}
+.clockpage h1 {
+  margin: 4px 0;
+}
+.clockpage .punch {
+  background: linear-gradient(150deg, #f6f8ff, #fff);
+  border-color: #d9e1fb;
+  box-shadow: 0 8px 24px #142f780a;
+}
+.clockpage .shutter {
+  min-height: 54px;
+  font-size: 16px;
+}
+.clockpage .switch32 button {
+  min-height: 42px;
+  font-size: 15px;
+}
+.clockpage .roster {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(195px, 1fr));
+  gap: 8px;
+  max-height: 320px;
+  overflow: auto;
+}
+.roster label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px;
+  background: #f4f7fc;
+  border: 1px solid #e3e9f6;
+  border-radius: 10px;
+  cursor: pointer;
+}
+.roster label:has(input:checked) {
+  background: #eaf0ff;
+  border-color: #4056a8;
+  color: #18398b;
+}
+.roster input[type="checkbox"] {
+  margin: 0;
+  width: 19px;
+  height: 19px;
+  accent-color: #253fa0;
+}
+.clockpage .geo,
+.clockpage .countbar b {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.geo {
+  color: #536689;
+}
+.geo svg {
+  flex: none;
+}
+.countbar {
+  background: #eff3fc;
+  border-radius: 10px;
+  padding: 12px;
+  color: #193688;
+}
+.stamp {
+  padding: 5px 10px;
+  border-radius: 20px;
+  background: #fff4d5;
+  color: #8d5508;
+  font-size: 13px;
+  font-weight: bold;
+}
+.stamp.approved {
+  background: #e4f7ef;
+  color: #14664b;
+}
+.stamp.rejected {
+  background: #ffedeb;
+  color: #9e2933;
+}
+.verdict {
+  border-top: 1px solid #e3e7f0;
+  padding-top: 14px;
+}
+.verdict button {
+  flex: 1;
+}
+button.proof {
+  display: block;
+  padding: 0;
+  width: 100%;
+  background: #f1f4fa;
+  border-radius: 12px;
+  overflow: hidden;
+  cursor: zoom-in;
+}
+.proof img {
+  object-fit: contain;
+  width: 100%;
+  height: 205px;
+  display: block;
+}
+.proof.large img {
+  height: auto;
+  max-height: 76dvh;
+}
+.clockpage .apart input[type="date"] {
+  width: 150px;
+  max-width: 100%;
+}
+@media (max-width: 650px) {
+  .top .topin {
+    display: flex;
+    flex-wrap: wrap;
+    min-height: 0;
+    gap: 5px;
+    padding-block: 8px;
+  }
+  .topin nav {
+    display: flex;
+    order: 3;
+    flex-basis: 100%;
+    gap: 4px;
+  }
+  .top .topin nav button {
+    flex: 1;
+    font-size: 13px;
+    white-space: nowrap;
+    padding: 6px 2px;
+    min-height: 38px;
+  }
+  .top .topin .account {
+    margin-left: auto;
+  }
+  .topin nav button svg {
+    display: none;
+  }
+  .clockpage .apart {
+    gap: 6px;
+  }
+  .clockpage .geo,
+  .clockpage .countbar b {
+    font-size: 13px;
+  }
+  .clockpage .roster {
+    grid-template-columns: 1fr;
+  }
+  .clockpage .shutter {
+    font-size: 15px;
+  }
+  .clockpage .apart .row {
+    max-width: 100%;
+  }
+  .clockpage article {
+    min-width: 0;
+  }
+  .sheet .pad .row.wrap button {
+    white-space: nowrap;
+  }
+}

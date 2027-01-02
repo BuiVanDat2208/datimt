@@ -491,3 +491,146 @@ def test_cross_layout_confirm(clients, monkeypatch):
     assert ok(a.get(path))["entries"] == {}
     ok(a.patch(path, json={**patch_body, "reviewed": True}))
     assert ok(a.get(path))["entries"]["0"]["D8"] == "3"
+
+
+def sample_photo():
+    raw = io.BytesIO()
+    info = vision.Image.Exif()
+    info[270] = "gps-marker-private"
+    vision.Image.new("RGB", (360, 240), "navy").save(raw, "JPEG", exif=info)
+    return {"file": ("source.jpg", raw.getvalue(), "image/jpeg")}
+
+
+def test_group_time(clients, monkeypatch):
+    a = clients[0]
+    b, c = TestClient(app, headers=HEAD), TestClient(app, headers=HEAD)
+    pid = add(a, b, "fieldone")
+    other = add(a, c, "fieldtwo")
+
+    def fake(prompt, files, schema):
+        assert len(files) == 1 and files[0][0] == "image/jpeg"
+        assert not vision.Image.open(io.BytesIO(files[0][1])).getexif()
+        assert "11.2222" not in prompt and "example_site" not in prompt
+        return {"count": 2, "uncertain": False}
+
+    monkeypatch.setattr(vision, "request_ai", fake)
+    meta = {
+        "site": "example_site",
+        "action": "in",
+        "lat": "11.2222",
+        "lng": "106.1234",
+        "accuracy": 14,
+    }
+    path = "/api/attendance"
+    assert (
+        b.post(
+            path + "/capture", data={**meta, "lat": 99}, files=sample_photo()
+        ).status_code
+        == 422
+    )
+    draft = ok(b.post(path + "/capture", data=meta, files=sample_photo()))
+    assert draft["ai_count"] == 2
+    url = path + "/" + draft["id"]
+    assert c.get(url + "/photo").status_code == 404
+    assert a.get(url + "/photo").status_code == 404
+    assert a.get(path).json()["rows"] == []
+    assert c.post(url + "/submit", json=dict(ids=[pid, other])).status_code == 404
+    for ids in ([pid], [pid, pid], [pid, "bad"]):
+        assert b.post(url + "/submit", json=dict(ids=ids)).status_code == 422
+    ok(b.post(url + "/submit", json=dict(ids=[pid, other])))
+    assert b.post(url + "/submit", json=dict(ids=[pid, other])).status_code == 409
+    assert b.post(url + "/review", json=dict(state="approved")).status_code == 403
+    assert a.get(url + "/photo").status_code == 200
+    assert a.post(url + "/review", json=dict(state="rejected")).status_code == 422
+    ok(a.post(url + "/review", json=dict(state="approved")))
+    assert (
+        a.post(url + "/review", json=dict(state="rejected", note="late")).status_code
+        == 409
+    )
+    item = ok(b.get(path))["rows"][0]
+    assert item["state"] == "approved" and len(item["members"]) == 2 and item["manager"]
+    assert c.get(url + "/photo").status_code == 404
+    assert c.get(path).json()["rows"] == []
+    draft = ok(b.post(path + "/capture", data=meta, files=sample_photo()))
+    url = path + "/" + draft["id"]
+    ok(b.post(url + "/discard", json={}))
+    assert b.get(url + "/photo").status_code == 404
+
+
+@pytest.mark.parametrize("ext", ["xlsx", "docx", "pdf"])
+def test_fault_sheet(clients, ext):
+    a = clients[0]
+    buf = io.BytesIO()
+    if ext == "xlsx":
+        w = openpyxl.Workbook()
+        sh = w.active
+        sh.append(["Mã máy", "Tầng", "Ghi chú"])
+        for n in range(2, 6):
+            for i in [1, 2, 3]:
+                sh.cell(n, i).number_format = "@"
+        w.save(buf)
+    elif ext == "docx":
+        w = Document()
+        w.add_paragraph("{{Thiết bị}}")
+        w.save(buf)
+    else:
+        cv = pdf_forms.canvas.Canvas(buf)
+        cv.drawString(40, 50, "Equipment")
+        cv.showPage()
+        cv.save()
+    path = create(a, "sample." + ext, buf.getvalue())
+    if ext == "xlsx":
+        ok(patch(a, path, {"A2": "FC-02", "C2": "Định kỳ"}))
+    doc = ok(a.get(path))
+    meta = dict(
+        machine="FC-02",
+        sheet=0,
+        line=2 if ext == "xlsx" else 0,
+        note="Rò nước tại van",
+        rev=doc["rev"],
+    )
+    assert (
+        a.post(
+            path + "/faults", data={**meta, "rev": 0}, files=sample_photo()
+        ).status_code
+        == 409
+    )
+    if ext == "xlsx":
+        assert (
+            a.post(
+                path + "/faults",
+                data={**meta, "machine": "WRONG"},
+                files=sample_photo(),
+            ).status_code
+            == 409
+        )
+    result = ok(a.post(path + "/faults", data=meta, files=sample_photo()))
+    link = path + "/faults/" + result["id"] + "/photo"
+    assert a.get(link).content.startswith(b"\xff\xd8")
+    assert ok(a.get(path + "/faults"))[0]["note"] == meta["note"]
+    assert ok(a.get(path))["faults"] == 1
+    assert a.get(path + "/download?original=true").content == buf.getvalue()
+    out = io.BytesIO(a.get(path + "/download").content)
+    if ext == "xlsx":
+        result = openpyxl.load_workbook(out)
+        assert result.active["C2"].value == "Định kỳ\n" + meta["note"]
+        assert (
+            len(result.worksheets[-1]._images) == 1
+            and result.worksheets[-1]["E2"].value == meta["note"]
+        )
+        b = TestClient(app, headers=HEAD)
+        bid = add(a, b, "newview")
+        assert b.get(link).status_code == 404
+        ok(a.post(path + "/members", json={"person": bid, "permission": "view"}))
+        assert b.get(link).status_code == 200
+        assert (
+            b.post(path + "/faults", data=meta, files=sample_photo()).status_code == 403
+        )
+    elif ext == "docx":
+        doc = Document(out)
+        assert len(doc.inline_shapes) == 1 and any(
+            meta["note"] == p.text for p in doc.paragraphs
+        )
+    else:
+        pages = pdf_forms.PdfReader(out).pages
+        assert len(pages) == 2 and meta["note"] in pages[-1].extract_text()

@@ -1,17 +1,26 @@
-# DatIMT 3.3 · Sổ biên bản dùng chung
+# DatIMT 3.4 · Sổ biên bản dùng chung
 
 [**Mở ứng dụng**](https://datimt-scan-v2.onrender.com/) · [Web](web/) · [Máy chủ](backend/app/) · [Android](Mobile/Android/) · [iOS](Mobile/iOS/) · [Mẫu Excel](backend/templates/)
 
 DatIMT giúp đội kỹ thuật chụp ghi chép viết tay, đối chiếu số liệu do Gemini đọc và điền vào mẫu Excel, Word hoặc PDF. Mỗi công trình có thể có một thư mục riêng với nhiều biên bản. Nhóm dùng chung một cơ sở dữ liệu và cần kết nối Internet khi làm việc trên bản trực tuyến.
 
-> [**Tải bản Android và xem cách cài trên iPhone**](releases/3.2/README.md) · Mã nguồn phát hành nằm trên nhánh `main`. Dịch vụ Render hiện dùng nhánh `datimt-scan-v2`.
+> [**Tải bản Android và xem cách cài trên iPhone**](releases/3.4/README.md) · Mã nguồn phát hành nằm trên nhánh `main`. Dịch vụ Render hiện dùng nhánh `datimt-scan-v2`.
 
-## Đọc ảnh khác mẫu · 3.3
+## DatIMT 3.4 · Chấm công nhóm và ghi nhận lỗi máy
 
-- **Chụp / đọc AI** mặc định bật **Ghép theo nhãn và đơn vị**. Mỗi tệp dùng hai lượt Gemini. Máy chủ đối chiếu tên trường, nhóm trước và sau, đơn vị và mã thiết bị khi có. Mỗi đề xuất cho biết nhãn trên ảnh và trường đích.
+- Trong biên bản, mở **Ảnh lỗi máy**, chọn dòng nếu bảng hỗ trợ, kiểm tra mã máy, thêm ảnh và mô tả rồi bấm **Lưu lỗi vào biên bản**. Ứng dụng giữ ảnh kèm tên người gửi và thời gian trong lịch sử biên bản. Khi dòng có một cột ghi chú phù hợp và còn đủ chỗ, nội dung sẽ nối vào ô đó. Bản xuất Excel, Word và PDF có phụ lục ảnh lỗi. Mọi người có quyền xem biên bản có thể xem ảnh này.
+- Mở **Chấm công**, chọn **Vào ca** hoặc **Ra ca**, nhập công trình và chụp nhóm sau khi mọi người đồng ý. Cho phép camera và vị trí. Hệ thống lưu ảnh, người gửi, GPS kèm sai số và giờ máy chủ nhận ảnh. Giờ hiển thị theo Việt Nam. Vị trí do thiết bị cung cấp, quản trị cần đối chiếu với ảnh khi duyệt.
+- Gemini chỉ nhận ảnh đã bỏ siêu dữ liệu để đếm người. Tọa độ và thời gian lưu riêng, ứng dụng không nhận dạng khuôn mặt. Tránh chèn chữ tọa độ trực tiếp lên ảnh. Người chụp chọn tên từng nhân viên có mặt và bấm **Gửi duyệt** trong 60 phút. Ghi lý do nếu số tên khác số AI đếm hoặc AI không đếm được. Nhân viên xem phiếu mình gửi. Quản trị kiểm tra ảnh, danh sách và duyệt hoặc từ chối.
+- **Đọc kỹ** kiểm tra theo cột, phóng to chi tiết và hiển thị các giá trị đọc khác nhau để đối chiếu. Khi đọc một ảnh bảng, app mặc định dùng tối đa 3 lượt AI. Với nhiều ảnh, mặc định 2 lượt mỗi ảnh. Mỗi lần đếm người dùng thêm 1 lượt. Hãy kiểm tra các ô thiếu, cảnh báo và số đo trước khi xác nhận.
+
+Khi nâng cấp PostgreSQL với tài khoản chạy ứng dụng chỉ có quyền thao tác dữ liệu, quản trị cơ sở dữ liệu cần tạo hai bảng `attendance`, `fault_reports` và các chỉ mục theo `backend/app/db.py` trước khi phát hành. Cấp SELECT, INSERT, UPDATE, DELETE trên attendance và SELECT, INSERT trên fault_reports cho tài khoản này. Dự trù dung lượng cho ảnh và giới hạn quyền truy cập bản sao lưu.
+
+## Đọc ảnh khác mẫu
+
+- **Chụp / đọc AI** mặc định bật **Ghép theo nhãn và đơn vị**. Chế độ đối chiếu dùng hai lượt Gemini, có thể thêm lượt đọc kỹ. Máy chủ đối chiếu tên trường, nhóm trước và sau, đơn vị và mã thiết bị khi có. Mỗi đề xuất cho biết nhãn trên ảnh và trường đích.
 - Nếu các lượt đọc khác nhau hoặc mã thiết bị chưa rõ, kiểm tra từng ô màu vàng. Nút chọn hàng loạt chỉ thêm các ô trống có độ tin cậy cao. Ứng dụng liệt kê giá trị không ghép được và yêu cầu xác nhận trước khi ghi. Không tự đổi đơn vị. Không điền phỏng đoán nếu phiếu nguồn không có thông tin.
 - Với bảng lặp Excel, chọn **Nối tiếp** để thêm bản ghi mới. Khi chọn **Đối chiếu và sửa**, nếu cột thiết bị có một mã khớp duy nhất, app đối chiếu theo dòng chứa mã đó. Dùng tiêu đề rõ ràng, tách riêng trước và sau, ghi đơn vị trong nhãn và đặt tên trường Word hoặc PDF.
-- Chế độ hai lượt vẫn có thể đọc sai cùng một ký tự. Đối chiếu số thập phân và mã trước khi chốt. Phiên bản web và máy chủ 3.3 dùng được trong ứng dụng điện thoại 3.2 khi mở lại.
+- Chế độ hai lượt vẫn có thể đọc sai cùng một ký tự. Đối chiếu số thập phân và mã trước khi chốt.
 
 ## Nối dòng và đọc nhiều ảnh
 
@@ -21,7 +30,7 @@ DatIMT giúp đội kỹ thuật chụp ghi chép viết tay, đối chiếu s�
 - Hỗ trợ bảng lặp của mẫu VRV/VRF, nghiệm thu, nhật ký hiện trường, kiểm tra chất lượng và phiếu nhập kho. Mẫu Excel có bố cục hoặc công thức riêng có thể cần thêm dòng trống trong mẫu gốc. Word và PDF vẫn điền theo vị trí.
 - Trên điện thoại, chọn **Từng dòng** để xem số đo, chạm một thẻ để xem đủ các cột. Chọn **Bảng Excel** để xem toàn trang. Quản trị viên xem lại từng ảnh và kết quả tại **Nhật ký tải lên**. AI có thể đọc sai chữ hoặc số đo, hãy đối chiếu trước khi chốt.
 
-[**Cài bản 3.2 cho điện thoại**](https://github.com/BuiVanDat2208/datimt/releases/tag/v3.2.0) · Cập nhật APK trên Android để chọn nhiều ảnh trong một lần.
+[**Cài bản 3.4 cho điện thoại**](https://github.com/BuiVanDat2208/datimt/releases/tag/v3.4.0) · Cập nhật APK trên Android để chấm công bằng GPS.
 
 ## Cập nhật 3.1
 
@@ -164,7 +173,7 @@ Cần JDK 21, Android SDK Platform 35, Build Tools 35.0.0, Python 3 và Bash. Đ
 bash Mobile/Android/build.sh
 ```
 
-Tập lệnh tạo `Mobile/Android/DatIMT_3.2.apk` và kiểm tra chữ ký. Dùng cùng khóa ký khi phát hành bản cập nhật cho người đã cài APK.
+Tập lệnh tạo `Mobile/Android/DatIMT_3.4.apk` và kiểm tra chữ ký. Dùng cùng khóa ký khi phát hành bản cập nhật cho người đã cài APK.
 
 ### iPhone và iPad từ iOS 16
 

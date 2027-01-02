@@ -1,0 +1,48 @@
+name: DatIMT 3.4 mobile release
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/datimt-34.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    if: github.repository == 'BuiVanDat2208/datimt' && github.ref == 'refs/heads/main'
+    runs-on: macos-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Compile unsigned iOS device app
+        run: |
+          xcodebuild -project Mobile/iOS/DatIMT.xcodeproj -target DatIMT -configuration Release -sdk iphoneos CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO ARCHS=arm64 CONFIGURATION_BUILD_DIR="$PWD/Payload" build
+          plutil -lint Payload/DatIMT.app/Info.plist
+          lipo Payload/DatIMT.app/DatIMT -verify_arch arm64
+          ditto -c -k --keepParent Payload DatIMT_3.4_iOS_UNSIGNED.ipa
+          unzip -tq DatIMT_3.4_iOS_UNSIGNED.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ios-unsigned
+          path: DatIMT_3.4_iOS_UNSIGNED.ipa
+          if-no-files-found: error
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: ios-unsigned
+      - name: Verify Android and publish both builds
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo '6e64813e0b787b48aedc8fa1ea7d89f9f220f0a45364ee9ba63b75ce041854bd  releases/3.4/DatIMT_3.4.apk' | sha256sum -c -
+          git archive --format=zip -o DatIMT_3.4_iOS_Source.zip HEAD Mobile/iOS
+          gh release create v3.4.0 releases/3.4/DatIMT_3.4.apk DatIMT_3.4_iOS_UNSIGNED.ipa DatIMT_3.4_iOS_Source.zip --target "$GITHUB_SHA" --title "DatIMT 3.4 · Đọc kỹ, ảnh lỗi máy và chấm công" --notes-file releases/3.4/README.md

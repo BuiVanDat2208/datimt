@@ -18,6 +18,20 @@ public final class Main extends Activity {
     static final String HOST="datimt-scan-v2.onrender.com", HOME="https://"+HOST+"/";
     static final int OPEN=1, SAVE=2, GRANTS=Intent.FLAG_GRANT_WRITE_URI_PERMISSION|Intent.FLAG_GRANT_READ_URI_PERMISSION;
     WebView web;
+    GeolocationPermissions.Callback gps;
+    String gpsOrigin;
+    boolean hasLocation(){
+        return checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION)==android.content.pm.PackageManager.PERMISSION_GRANTED ||
+            checkSelfPermission(android.Manifest.permission.ACCESS_COARSE_LOCATION)==android.content.pm.PackageManager.PERMISSION_GRANTED;
+    }
+    @Override public void onRequestPermissionsResult(int code,String[] perms,int[] results){
+        super.onRequestPermissionsResult(code,perms,results);
+        if(code==37 && gps!=null){
+            String current=web.getUrl();
+            gps.invoke(gpsOrigin,current!=null && trusted(Uri.parse(current)) && hasLocation(),false);
+            gps=null;gpsOrigin=null;
+        }
+    }
     ValueCallback<Uri[]> pending;
     File camera, saving;
     boolean exporting, multiple;
@@ -38,6 +52,7 @@ public final class Main extends Activity {
         WebSettings s=web.getSettings();
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
+        s.setGeolocationEnabled(true);
         s.setAllowFileAccess(false);
         s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         CookieManager.getInstance().setAcceptThirdPartyCookies(web,false);
@@ -56,6 +71,17 @@ public final class Main extends Activity {
             }
         });
         web.setWebChromeClient(new WebChromeClient(){
+            @Override public void onGeolocationPermissionsShowPrompt(String origin,GeolocationPermissions.Callback cb){
+                if(origin==null || !trusted(Uri.parse(origin)) || gps!=null){
+                    cb.invoke(origin,false,false);return;
+                }
+                if(hasLocation()){cb.invoke(origin,true,false);return;}
+                gps=cb;gpsOrigin=origin;
+                requestPermissions(new String[]{android.Manifest.permission.ACCESS_FINE_LOCATION,android.Manifest.permission.ACCESS_COARSE_LOCATION},37);
+            }
+            @Override public void onGeolocationPermissionsHidePrompt(){
+                gps=null;gpsOrigin=null;
+            }
             public boolean onShowFileChooser(WebView v,ValueCallback<Uri[]> cb,FileChooserParams params){
                 if(pending!=null || !trusted(Uri.parse(v.getUrl()))) return false;
                 multiple=params.getMode()==FileChooserParams.MODE_OPEN_MULTIPLE;

@@ -19,6 +19,25 @@ def at(k, n):
     return re.sub(r"\d+$", str(n), k)
 
 
+def header_without_numbering(s):
+    """Recognize a single contiguous header above two identical blank rows."""
+    by_row = {}
+    for key, title in s["fixed"].items():
+        if not title.strip() or title == "ƒx" or title.strip().isdigit():
+            continue
+        if s["spans"].get(key, [1, 1])[1] != 1:
+            continue
+        by_row.setdefault(row(key), set()).add(re.sub(r"\d+$", "", key))
+    fields = set(s["fields"])
+    candidates = [
+        n
+        for n, cols in by_row.items()
+        if len(cols) >= 3
+        and all(c + str(r) in fields for c in cols for r in (n + 1, n + 2))
+    ]
+    return candidates[0] if len(candidates) == 1 else None
+
+
 def table(s, values):
     if not s["path"].startswith("xl/"):
         return None
@@ -37,9 +56,13 @@ def table(s, values):
             ),
             None,
         )
-        if not head:
-            return None
-        start = head + s["spans"].get(f"A{head}", [1, 1])[0]
+        if head:
+            start = head + s["spans"].get(f"A{head}", [1, 1])[0]
+        else:
+            head = header_without_numbering(s)
+            if not head:
+                return None
+            start = head + 1
     fields = set(s["fields"])
     columns = [re.sub(r"\d+$", "", k) for k in s["fields"] if row(k) == start]
     if len(columns) < 2:
