@@ -16,7 +16,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import Field
 from starlette.middleware.gzip import GZipMiddleware
 
-from . import auth, fieldwork, workspace
+from . import auth, fieldwork, workspace, operations
 from .auth import Model, admin, current, db_for, error, uid
 from .capacity import Capacity
 from .db import Database
@@ -62,6 +62,7 @@ async def ready(state):
 
 app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
 app.add_middleware(GZipMiddleware, minimum_size=1024, compresslevel=4)
+app.include_router(operations.router)
 app.include_router(auth.router)
 app.include_router(fieldwork.router)
 
@@ -142,7 +143,7 @@ def entry(t, did, u, write=False, lock=False, original=False, metadata=False):
     if not d:
         error(404, "Không tìm thấy biên bản hoặc bạn không còn quyền truy cập.")
     folder = t.one(
-        "SELECT f.id,f.name,f.owner,m.permission FROM document_folder x JOIN folders f ON f.id=x.folder LEFT JOIN folder_members m ON m.folder=f.id AND m.uid=? WHERE x.doc=?",
+        "SELECT f.id,f.name,f.owner,(SELECT role FROM people WHERE id=f.owner) AS owner_role,m.permission FROM document_folder x JOIN folders f ON f.id=x.folder LEFT JOIN folder_members m ON m.folder=f.id AND m.uid=? WHERE x.doc=?",
         (u["id"], did),
     )
     d["folder"] = folder["id"] if folder else None
@@ -150,7 +151,9 @@ def entry(t, did, u, write=False, lock=False, original=False, metadata=False):
     if folder:
         perm = (
             "owner"
-            if u["role"] == "admin" or folder["owner"] == u["id"]
+            if u["role"] == "admin"
+            or folder["owner"] == u["id"]
+            or (u["role"] == "manager" and folder["owner_role"] == "admin")
             else folder["permission"]
         )
         if not perm:
@@ -227,7 +230,7 @@ def owner(d):
 
 @app.get("/api/health")
 def health():
-    return {"status": "ok", "version": "3.6"}
+    return {"status": "ok", "version": "3.7"}
 
 
 @app.get("/api/templates")
@@ -258,7 +261,14 @@ def new_folder(body: FolderName, u=Depends(current), db=Depends(db_for)):
     with db.tx(True) as t:
         row = t.one(
             "INSERT INTO folders VALUES(?,?,?,?) ON CONFLICT DO NOTHING RETURNING id",
-            (uid(), name, u["id"], timestamp()),
+            (
+                uid(),
+                name,
+                t.one("SELECT id FROM people WHERE role='admin'")["id"]
+                if u["role"] == "manager"
+                else u["id"],
+                timestamp(),
+            ),
         )
         if not row:
             error(409, "Bạn đã tạo thư mục tên này.")
@@ -266,13 +276,16 @@ def new_folder(body: FolderName, u=Depends(current), db=Depends(db_for)):
 
 
 def admin_folder(t, fid, u):
-    folder = t.one("SELECT * FROM folders WHERE id=?", (fid,))
-    if not folder or folder["owner"] != u["id"]:
+    folder = t.one(
+        "SELECT f.id FROM folders f JOIN people p ON p.id=f.owner WHERE f.id=? AND p.role='admin'",
+        (fid,),
+    )
+    if not folder:
         error(403, "Chỉ phân công vào thư mục chung do quản trị viên tạo.")
 
 
 @app.get("/api/folders/{fid}/members")
-def assignments(fid: str, u=Depends(admin), db=Depends(db_for)):
+def assignments(fid: str, u=Depends(auth.manager), db=Depends(db_for)):
     with db.tx() as t:
         admin_folder(t, fid, u)
         return t.all(
@@ -288,7 +301,7 @@ class Assignment(Model):
 
 
 @app.post("/api/folders/{fid}/members")
-def assign(fid: str, body: Assignment, u=Depends(admin), db=Depends(db_for)):
+def assign(fid: str, body: Assignment, u=Depends(auth.manager), db=Depends(db_for)):
     with db.tx(True) as t:
         admin_folder(t, fid, u)
         if not t.one(
@@ -296,6 +309,7 @@ def assign(fid: str, body: Assignment, u=Depends(admin), db=Depends(db_for)):
             (body.person,),
         ):
             error(404, "Thành viên không hợp lệ.")
+        auth.audit(t, fid, u, "assign." + body.permission + "." + body.person)
         if body.permission == "none":
             t.run(
                 "DELETE FROM folder_members WHERE folder=? AND uid=?",
@@ -432,11 +446,12 @@ def create(
         )
         if folder:
             f = t.one(
-                "SELECT f.owner,m.permission FROM folders f LEFT JOIN folder_members m ON m.folder=f.id AND m.uid=? WHERE f.id=?",
+                "SELECT f.owner,(SELECT role FROM people WHERE id=f.owner) AS owner_role,m.permission FROM folders f LEFT JOIN folder_members m ON m.folder=f.id AND m.uid=? WHERE f.id=?",
                 (u["id"], folder),
             )
             if not f or (
                 u["role"] != "admin"
+                and not (u["role"] == "manager" and f["owner_role"] == "admin")
                 and u["id"] != f["owner"]
                 and f["permission"] != "edit"
             ):

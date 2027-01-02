@@ -20,6 +20,7 @@ type Ticket = {
   created: number;
   action: string;
   site: string;
+  project_name?: string;
   author: string;
   ai_count: number | null;
   city?: string;
@@ -252,6 +253,8 @@ function Decision({ a, reload }: { a: Ticket; reload: () => Promise<void> }) {
 }
 export function Attendance({ admin }: { admin: boolean }) {
   const [site, setSite] = useState(""),
+    [project, setProject] = useState(""),
+    [projects, dirs] = useState<Staff[]>([]),
     [action, setAction] = useState("in"),
     [draft, open] = useState<Ticket>(),
     [team, roster] = useState<Staff[]>([]),
@@ -280,9 +283,17 @@ export function Attendance({ admin }: { admin: boolean }) {
   useEffect(() => {
     run(async () => {
       message("Đang tải…");
-      await Promise.all([load(), api("attendance/roster").then(roster)]);
+      await Promise.all([
+        load(),
+        api("attendance/roster?with_projects=true&project=" + project).then(
+          (x) => {
+            roster(x.rows);
+            dirs(x.projects);
+          },
+        ),
+      ]);
     });
-  }, [day, offset]);
+  }, [day, offset, project]);
   useRefresh(async () => {
     if (busy || draft) return;
     try {
@@ -300,6 +311,7 @@ export function Attendance({ admin }: { admin: boolean }) {
       const [coords, photo] = await Promise.all([locate(), reduce(file)]);
       const body = new FormData();
       body.set("site", site.trim());
+      body.set("project", project);
       body.set("action", action);
       body.set("lat", String(coords.latitude));
       body.set("lng", String(coords.longitude));
@@ -346,6 +358,32 @@ export function Attendance({ admin }: { admin: boolean }) {
               </button>
             ))}
           </div>
+          {!!projects.length && (
+            <label>
+              Dự án chấm công
+              <select
+                value={project}
+                disabled={busy}
+                onChange={(e) => {
+                  setProject(e.target.value);
+                  roster([]);
+                  choose([]);
+                  setSite(
+                    projects.find((p) => p.id === e.target.value)?.name || "",
+                  );
+                }}
+              >
+                <option value="">
+                  {admin ? "Ngoài dự án" : "Cá nhân ngoài dự án"}
+                </option>
+                {projects.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
           <label>
             Tên tòa nhà hoặc công trình
             <input
@@ -510,6 +548,7 @@ export function Attendance({ admin }: { admin: boolean }) {
             <span className={"stamp " + a.state}>{states[a.state]}</span>
           </div>
           <small>
+            {a.project_name && a.project_name + " · "}
             {time(a.created)} · {a.author} · Giờ Việt Nam
           </small>
           <CrewPhoto a={a} />

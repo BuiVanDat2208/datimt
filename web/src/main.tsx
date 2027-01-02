@@ -51,7 +51,10 @@ import "./work.css";
 import "./imt.css";
 import "./identity.css";
 import { Attendance } from "./Fieldwork";
-import { Clock } from "lucide-react";
+import Operations from "./Operations";
+import { clearAlarms, refreshAlarms, syncAlarms, Alarm } from "./reminders";
+import "./operations.css";
+import { Clock, Boxes, Wallet, BellRing } from "lucide-react";
 
 type Workspace = { docs: RecordDoc[]; folders: Folder[] };
 type Session = {
@@ -59,6 +62,7 @@ type Session = {
   setup: boolean;
   ai: boolean;
   home?: Workspace;
+  reminders?: Alarm[];
 };
 const token = new URLSearchParams(location.hash.slice(1)).get("activate") || "";
 if (token) history.replaceState({}, "", location.pathname);
@@ -256,7 +260,7 @@ function People() {
             <div className="grow">
               <b>{p.name}</b>
               <small>
-                {p.account} ·{" "}
+                {p.account} · {p.role === "manager" ? "Quản lý · " : ""}
                 {p.role === "admin"
                   ? "Quản trị viên"
                   : !p.enabled
@@ -275,6 +279,32 @@ function People() {
                   }}
                 >
                   Đặt lại mật khẩu
+                </button>
+                <button
+                  disabled={busy}
+                  onClick={() =>
+                    run(async () => {
+                      const promote = p.role !== "manager";
+                      if (
+                        !window.confirm(
+                          (promote
+                            ? "Cấp quyền xem toàn bộ dự án, duyệt thu chi, kho và chấm công cho "
+                            : "Gỡ quyền quản lý của ") +
+                            p.name +
+                            "? Tài khoản sẽ cần đăng nhập lại.",
+                        )
+                      )
+                        return;
+                      await api(
+                        "people/" + p.id,
+                        { role: promote ? "manager" : "member" },
+                        "PATCH",
+                      );
+                      await load();
+                    })
+                  }
+                >
+                  {p.role === "manager" ? "Gỡ quản lý" : "Cấp quản lý"}
                 </button>
                 <button
                   disabled={busy}
@@ -321,12 +351,20 @@ function People() {
               <>
                 <FullName />
                 <Username />
+                <label>
+                  Vai trò
+                  <select name="role">
+                    <option value="member">Nhân viên</option>
+                    <option value="manager">Quản lý mọi dự án</option>
+                  </select>
+                </label>
               </>
             )}
             <Password label="Mật khẩu tạm" fresh />
             <p>
               Gửi riêng thông tin cho thành viên. Người này sẽ đổi mật khẩu khi
-              đăng nhập và chỉ thấy các biên bản được chia sẻ hoặc tự tạo.
+              đăng nhập. Quản lý xem mọi dự án và duyệt phiếu. Chỉ quản trị viên
+              được cấp quyền.
             </p>
             <Warn text={err} />
             <button className="primary" disabled={busy}>
@@ -478,6 +516,7 @@ type Folder = {
   name: string;
   owner: string;
   creator: string;
+  owner_role: string;
   permission: string;
   total: number;
 };
@@ -524,9 +563,9 @@ function FoldersPanel({
         <>
           <h2>{folder.name}</h2>
           <p>
-            Quyền áp dụng cho toàn bộ biên bản trong thư mục, kể cả biên bản tạo
-            sau này. Thu hồi quyền cũng ngừng truy cập các biên bản đã tạo tại
-            đây.
+            Quyền Tạo và sửa cho phép lập phiếu thu chi và làm biên bản của dự
+            án. Chỉ xem áp dụng cho biên bản. Thu hồi quyền sẽ ngừng truy cập dự
+            án.
           </p>
           {people.map((p) => (
             <div className="apart" key={p.id}>
@@ -794,7 +833,7 @@ function Home({
             <h1>{group}</h1>
           </div>
           <div className="row wrap">
-            {isAdmin && folder?.owner === me.id && (
+            {me.role !== "member" && folder?.owner_role === "admin" && (
               <button onClick={() => show("assign")}>
                 <Users />
                 Phân công
@@ -992,10 +1031,34 @@ function App() {
     [error, warn] = useState(""),
     [doc, open] = useState(pathDoc),
     [people, manage] = useState(false),
+    [ops, section] = useState(
+      new URLSearchParams(location.search).get("stock") === "1" ? "stock" : "",
+    ),
+    [alarms, remind] = useState<Alarm[]>([]),
     [clock, punch] = useState(false),
     [menu, show] = useState(false),
     [change, edit] = useState(false);
   const me = session?.user;
+  useEffect(() => {
+    if (!me || me.reset) return;
+    const update = (e: Event) => remind((e as CustomEvent).detail);
+    const resume = () => {
+      if (!document.hidden) void refreshAlarms().catch(() => {});
+    };
+    window.addEventListener("imt-due", update);
+    document.addEventListener("visibilitychange", resume);
+    if (session?.reminders) {
+      remind(session.reminders);
+      syncAlarms(session.reminders);
+    } else resume();
+    return () => {
+      window.removeEventListener("imt-due", update);
+      document.removeEventListener("visibilitychange", resume);
+    };
+  }, [me?.id, me?.reset]);
+  useRefresh(async () => {
+    if (me && !me.reset && alarms.length) await refreshAlarms().catch(() => {});
+  }, 60000);
   const startup = useRef(0);
   const connected = useRef(false);
   const start = () => {
@@ -1025,6 +1088,9 @@ function App() {
       punch(false);
       show(false);
       edit(false);
+      section("");
+      remind([]);
+      clearAlarms();
     };
     window.addEventListener("expired", expire);
     return () => {
@@ -1034,6 +1100,7 @@ function App() {
   }, []);
   const go = (id: string) => {
     set((s) => (s?.home ? { ...s, home: undefined } : s));
+    section("");
     open(id);
     manage(false);
     punch(false);
@@ -1043,6 +1110,7 @@ function App() {
   const logout = async () => {
     try {
       await api("logout", {});
+      clearAlarms();
       location.replace("/");
     } catch {
       alert("Chưa đăng xuất được. Kiểm tra mạng.");
@@ -1076,7 +1144,7 @@ function App() {
           </button>
           <nav>
             <button
-              className={!people && !clock ? "active" : ""}
+              className={!people && !clock && !ops ? "active" : ""}
               onClick={() => go("")}
             >
               <Files />
@@ -1091,6 +1159,26 @@ function App() {
             >
               <Clock />
               Chấm công
+            </button>
+            <button
+              className={ops === "stock" ? "active" : ""}
+              onClick={() => {
+                go("");
+                section("stock");
+              }}
+            >
+              <Boxes />
+              Kho
+            </button>
+            <button
+              className={ops === "money" ? "active" : ""}
+              onClick={() => {
+                go("");
+                section("money");
+              }}
+            >
+              <Wallet />
+              Thu chi
             </button>
             {me.role === "admin" && (
               <button
@@ -1118,8 +1206,12 @@ function App() {
             <div className="acctmenu panel stack">
               <b>{me.name}</b>
               <small>
-                {me.role === "admin" ? "Quản trị viên" : "Thành viên"} ·{" "}
-                {me.account}
+                {me.role === "admin"
+                  ? "Quản trị viên"
+                  : me.role === "manager"
+                    ? "Quản lý"
+                    : "Nhân viên"}{" "}
+                · {me.account}
               </small>
               <button
                 onClick={() => {
@@ -1139,8 +1231,23 @@ function App() {
         </div>
       </header>
       <main>
-        {clock ? (
-          <Attendance admin={me.role === "admin"} />
+        {alarms.some((a) => a.due <= Date.now()) && (
+          <button
+            className="alarm37"
+            onClick={() => {
+              go("");
+              section("stock");
+            }}
+          >
+            <BellRing />
+            Bạn có {alarms.filter((a) => a.due <= Date.now()).length} phiếu quá
+            hạn. Xem kho
+          </button>
+        )}
+        {ops ? (
+          <Operations key={ops} mode={ops} me={me} />
+        ) : clock ? (
+          <Attendance admin={me.role !== "member"} />
         ) : doc ? (
           <Editor key={doc} id={doc} home={() => go("")} ai={session.ai} />
         ) : people ? (

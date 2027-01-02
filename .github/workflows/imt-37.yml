@@ -1,0 +1,48 @@
+name: IMT Management 3.7 mobile release
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/imt-37.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    if: github.repository == 'BuiVanDat2208/datimt' && github.ref == 'refs/heads/main'
+    runs-on: macos-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Compile unsigned iOS device app
+        run: |
+          xcodebuild -project Mobile/iOS/DatIMT.xcodeproj -target DatIMT -configuration Release -sdk iphoneos CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO ARCHS=arm64 CONFIGURATION_BUILD_DIR="$PWD/Payload" build
+          plutil -lint Payload/DatIMT.app/Info.plist
+          lipo Payload/DatIMT.app/DatIMT -verify_arch arm64
+          ditto -c -k --keepParent Payload IMT_Management_3.7_iOS_UNSIGNED.ipa
+          unzip -tq IMT_Management_3.7_iOS_UNSIGNED.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ios-unsigned
+          path: IMT_Management_3.7_iOS_UNSIGNED.ipa
+          if-no-files-found: error
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: ios-unsigned
+      - name: Verify Android and publish both builds
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo 'ae21d514e9a4c699f7be1d678988ce6a0d7806b652f8cfceb2f43f371df28bc8  releases/3.7/IMT_Management_3.7.apk' | sha256sum -c -
+          git archive --format=zip -o IMT_Management_3.7_iOS_Source.zip HEAD Mobile/iOS
+          gh release create v3.7.0 releases/3.7/IMT_Management_3.7.apk IMT_Management_3.7_iOS_UNSIGNED.ipa IMT_Management_3.7_iOS_Source.zip --target "$GITHUB_SHA" --title "IMT Management 3.7 · Quản lý, kho và thu chi dự án" --notes-file releases/3.7/README.md

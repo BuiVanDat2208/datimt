@@ -6,7 +6,10 @@ from contextlib import contextmanager
 from pathlib import Path
 from time import monotonic
 
-DDL = """
+from . import ops_schema
+
+DDL = (
+    """
 CREATE TABLE IF NOT EXISTS people (
  id TEXT PRIMARY KEY, account TEXT UNIQUE NOT NULL, name TEXT NOT NULL,
  pwd TEXT NOT NULL, role TEXT NOT NULL CHECK(role IN ('admin','member')),
@@ -73,8 +76,10 @@ CREATE TABLE IF NOT EXISTS attendance_context (
  attendance_id TEXT PRIMARY KEY REFERENCES attendance(id) ON DELETE CASCADE, details TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS attendance_time ON attendance(state,created);
-CREATE INDEX IF NOT EXISTS attendance_actor ON attendance(actor,created)
+CREATE INDEX IF NOT EXISTS attendance_actor ON attendance(actor,created);
 """
+    + ops_schema.DDL
+)
 
 
 class Tx:
@@ -142,6 +147,11 @@ class Database:
                 )["allowed"]:
                     # Validate all relations in a single round trip, without reading team data.
                     tables = (
+                        "supervisors",
+                        "op_history",
+                        "tickets",
+                        "assets",
+                        "op_images",
                         "people",
                         "sessions",
                         "limits",

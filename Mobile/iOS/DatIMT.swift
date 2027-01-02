@@ -1,3 +1,4 @@
+import UserNotifications
 import UIKit
 import WebKit
 
@@ -23,6 +24,7 @@ final class Workspace: UIViewController, WKNavigationDelegate, WKScriptMessageHa
         try? FileManager.default.removeItem(at:temp)
         let c = WKWebViewConfiguration()
         c.userContentController.add(self, name:"DatIMTNative")
+        c.userContentController.add(self, name:"IMTReminders")
         web = WKWebView(frame:.zero,configuration:c)
         web.navigationDelegate = self
         web.scrollView.contentInsetAdjustmentBehavior = .never
@@ -61,8 +63,64 @@ final class Workspace: UIViewController, WKNavigationDelegate, WKScriptMessageHa
     func urlSession(_ session:URLSession, task:URLSessionTask, willPerformHTTPRedirection response:HTTPURLResponse, newRequest request:URLRequest, completionHandler:@escaping (URLRequest?) -> Void) {
         completionHandler(nil)
     }
+    private var remindersRevision = 0
+    private func reminders(_ body: [String: Any]) {
+        guard let rows = body["rows"] as? [[String: Any]], rows.count <= 400 else { return }
+        let center = UNUserNotificationCenter.current()
+        let ask = (body["ask"] as? Bool) == true
+        remindersRevision += 1
+        let revision = remindersRevision
+        let update: (Bool) -> Void = { [weak self] allowed in
+            DispatchQueue.main.async {
+                guard let self = self, revision == self.remindersRevision else { return }
+                // This app reserves all its local notifications for stock reminders.
+                center.removeAllPendingNotificationRequests()
+                if rows.isEmpty { center.removeAllDeliveredNotifications() }
+                guard allowed else {
+                    if ask { self.alert("Cho phép IMT Management gửi thông báo trong Cài đặt.") }
+                    return
+                }
+                let now = Date().timeIntervalSince1970
+                var times: [(TimeInterval,String)] = []
+                for row in rows {
+                    guard let id = row["id"] as? String,
+                          id.range(of:"^[a-f0-9]{24}$", options:.regularExpression) != nil,
+                          let ms = (row["due"] as? NSNumber)?.doubleValue else { continue }
+                    let due = ms / 1000
+                    let first = max(0, Int(ceil((now - due) / 86400)))
+                    for day in first...(first+2) {
+                        times.append((max(2, due + Double(day)*86400 - now), "loan."+id+"."+String(day)))
+                    }
+                }
+                for (delay,key) in times.sorted(by: { $0.0 < $1.0 }).prefix(60) {
+                    let content = UNMutableNotificationContent()
+                    content.title = "Đến hạn trả đồ"
+                    content.body = "Mở Kho để kiểm tra phiếu mượn và chụp ảnh trả đồ."
+                    content.sound = .default
+                    let trigger = UNTimeIntervalNotificationTrigger(timeInterval:delay,repeats:false)
+                    center.add(UNNotificationRequest(identifier:key,content:content,trigger:trigger)) { error in
+                        if error != nil && ask {
+                            DispatchQueue.main.async { self.alert("Không thể hẹn giờ. Vui lòng kiểm tra quyền thông báo.") }
+                        }
+                    }
+                }
+            }
+        }
+        if ask && !rows.isEmpty {
+            center.requestAuthorization(options:[.alert,.sound]) { granted,_ in update(granted) }
+        } else {
+            center.getNotificationSettings { s in
+                update(s.authorizationStatus == .authorized || s.authorizationStatus == .provisional)
+            }
+        }
+    }
     func userContentController(_ controller:WKUserContentController, didReceive message:WKScriptMessage) {
-        guard message.frameInfo.isMainFrame, trusted(message.frameInfo.request.url), !loading,
+        guard message.frameInfo.isMainFrame, trusted(message.frameInfo.request.url) else { return }
+        if message.name == "IMTReminders", let info = message.body as? [String:Any] {
+            reminders(info)
+            return
+        }
+        guard !loading,
               let body = message.body as? [String:Any], let id = body["doc"] as? String,
               id.range(of:"^[a-f0-9]{24}$",options:.regularExpression) != nil,
               let share = body["share"] as? Bool, let original = body["original"] as? Bool,
