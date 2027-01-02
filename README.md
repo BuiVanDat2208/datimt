@@ -1,10 +1,17 @@
-# DatIMT 3.0 · Sổ biên bản dùng chung
+# DatIMT 3.1 · Sổ biên bản dùng chung
 
 [**Mở ứng dụng**](https://datimt-scan-v2.onrender.com/) · [Web](web/) · [Máy chủ](backend/app/) · [Android](Mobile/Android/) · [iOS](Mobile/iOS/) · [Mẫu Excel](backend/templates/)
 
 DatIMT giúp đội kỹ thuật chụp ghi chép viết tay, đối chiếu số liệu do Gemini đọc và điền vào mẫu Excel, Word hoặc PDF. Mỗi công trình có thể có một thư mục riêng với nhiều biên bản. Nhóm dùng chung một cơ sở dữ liệu và cần kết nối Internet khi làm việc trên bản trực tuyến.
 
 > **Đang tìm mã nguồn trên GitHub?** Chọn nhánh [`datimt-scan-v2`](https://github.com/BuiVanDat2208/datimt/tree/datimt-scan-v2). Tên nhánh được giữ từ phiên bản trước để dịch vụ Render tiếp tục dùng đúng nguồn.
+
+## Cập nhật 3.1
+
+- **Đối chiếu cả ô đã điền** cho phép quét lại biên bản cũ. App giữ nguyên ô cũ trừ khi bạn chọn thay thế. Nhóm kiểm tra các ô vàng trước khi xác nhận lưu. Với VRV, ứng dụng liệt kê thêm vị trí cần bổ sung ở dòng thiết bị nhận diện được.
+- Mở **Nhật ký tải lên**, chọn một lượt để so sánh ảnh, số AI đọc, giá trị đã xác nhận và giá trị hiện tại. Vào **Mở biên bản → Lịch sử** để xem các lần sửa tiếp theo.
+- Trước khi nâng cấp máy chủ PostgreSQL dùng tài khoản giới hạn quyền, tạo bảng `scan_reviews` theo [db.py](backend/app/db.py) và cấp quyền SELECT, INSERT, UPDATE. Docker đã cài Tesseract với ngôn ngữ eng. Khi chạy cục bộ, cài tesseract-ocr và tesseract-ocr-eng để bật tự xoay.
+- Bản điện thoại 3.0 tải giao diện 3.1 từ máy chủ khi mở lại. Không cần cài lại APK.
 
 ## Dùng trên máy tính và điện thoại
 
@@ -38,7 +45,7 @@ Người dùng bản trực tuyến không cần cài máy chủ hay nhập khó
 
 1. Mở đúng thư mục, chọn **Tạo biên bản**. Chọn mẫu có sẵn hoặc tải một mẫu trống lên, đặt tên rồi bấm **Tạo và mở biên bản**.
 2. Chọn trang cần điền. Với PDF phẳng, dùng **Đặt ô PDF** để đặt vùng nhập và kiểm tra tọa độ trước khi đọc.
-3. Chọn **Chụp / đọc AI → Chụp ảnh** hoặc **Chọn tệp**. Giữ đủ tiêu đề và cột, tránh bóng đổ. Bấm **Xoay ảnh** đến khi chữ nằm đúng chiều.
+3. Chọn **Chụp / đọc AI → Chụp ảnh** hoặc **Chọn tệp**. Giữ đủ tiêu đề và cột, tránh bóng đổ. Ứng dụng gửi ảnh tới máy chủ để tự xoay theo chiều chữ. Kiểm tra lại và bấm **Xoay ảnh** nếu cần.
 4. Bấm **Đọc bằng Gemini**. Đối chiếu từng đề xuất với ảnh, đặc biệt là dấu phẩy thập phân, mã thiết bị và ô đánh dấu. Sửa giá trị nếu cần rồi chọn **Xác nhận điền**. Các ô bỏ chọn sẽ không được ghi.
 5. Kiểm tra lần cuối, **Chốt** để khóa nhập và **Xuất tệp**. Chọn chia sẻ qua ứng dụng nếu thiết bị hỗ trợ, hoặc tải về rồi mở bằng Excel, gửi qua Zalo hay Gmail.
 
@@ -61,7 +68,7 @@ Tệp mẫu tối đa **8 MB**, tệp nguồn tối đa **12 MB**. Kho mã có [
 
 Máy chủ lưu tài khoản, mật khẩu đã băm, mẫu gốc, dữ liệu điền, quyền truy cập và lịch sử. Khi chọn đọc AI, ứng dụng gửi ảnh đã xử lý, PDF hoặc nội dung trích từ tệp Office cùng thông tin mẫu tới Gemini. Chỉ gửi tài liệu bạn có quyền xử lý. Có thể nhập tay mà không gọi AI.
 
-Nhật ký ghi tài khoản đang đăng nhập và cách chọn tệp. Một lượt đọc có thể xuất hiện trong nhật ký dù người gửi chưa lưu đề xuất. Ảnh nguồn quét không được lưu trong cơ sở dữ liệu của ứng dụng.
+Nhật ký ghi tài khoản đang đăng nhập và cách chọn tệp. Một lượt đọc có thể xuất hiện trong nhật ký dù người gửi chưa lưu đề xuất. Kể từ bản 3.1, khi bấm đọc ảnh, máy chủ lưu bản JPEG đã xử lý cùng đề xuất và kết quả xác nhận trong cơ sở dữ liệu nhóm, kể cả khi người dùng chưa lưu đề xuất. Chỉ quản trị viên được xem lại ảnh tại **Nhật ký tải lên**. Ảnh cũ trước bản 3.1 không thể khôi phục qua nhật ký. Chưa có tính năng tự xóa theo thời hạn. Tệp PDF và Office dùng làm nguồn đọc không có ảnh đối chiếu trong nhật ký.
 
 ---
 

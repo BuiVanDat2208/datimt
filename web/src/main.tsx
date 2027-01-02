@@ -485,6 +485,7 @@ type EventRow = {
   outcome: string;
   created: number;
   proposed: number;
+  revision?: number;
   page_no: number;
 };
 function FoldersPanel({
@@ -579,6 +580,7 @@ function Home({
   me: Person;
   ai: boolean;
 }) {
+  const [review, inspect] = useState<EventRow>();
   const isAdmin = me.role === "admin";
   const [docs, setDocs] = useState<RecordDoc[]>([]),
     [folders, setFolders] = useState<Folder[]>([]),
@@ -657,6 +659,13 @@ function Home({
   }
   return (
     <div className="work">
+      {review && (
+        <Audit
+          row={review}
+          close={() => inspect(undefined)}
+          open={() => go(review.doc)}
+        />
+      )}
       <aside>
         <div className="apart">
           <b className="eyebrow">Không gian làm việc</b>
@@ -807,7 +816,7 @@ function Home({
                 <button
                   className="eventline"
                   key={e.id}
-                  onClick={() => go(e.doc)}
+                  onClick={() => inspect(e)}
                 >
                   <div className="avatar">{e.name[0]}</div>
                   <div className="grow">
@@ -823,7 +832,10 @@ function Home({
                   </div>
                   <div>
                     <b>{e.outcome}</b>
-                    <small>{e.proposed} ô đề xuất</small>
+                    <small>
+                      {e.proposed} ô đề xuất ·{" "}
+                      {e.revision ? "Đã lưu B" + e.revision : "Đối chiếu"}
+                    </small>
                   </div>
                 </button>
               ))}
@@ -1068,3 +1080,150 @@ function App() {
 createRoot(document.getElementById("root")!).render(<App />);
 if ("serviceWorker" in navigator)
   navigator.serviceWorker.register("/sw.js").catch(() => {});
+
+type Snapshot = {
+  proposal: {
+    cells?: {
+      key: string;
+      value: string;
+      reason: string;
+      confidence: string;
+    }[];
+    before?: Record<string, string>;
+    missing?: string[];
+  };
+  current: Record<string, string>;
+  applied: Record<string, string>;
+  has_photo: boolean;
+  revision: number | null;
+};
+function Audit({
+  row,
+  close,
+  open,
+}: {
+  row: EventRow;
+  close: () => void;
+  open: () => void;
+}) {
+  const [data, set] = useState<Snapshot>(),
+    [zoom, toggle] = useState(false),
+    [diff, filter] = useState(false);
+  const { err, run, busy } = useJob();
+  useEffect(() => {
+    run(async () => set(await api("activity/" + row.id)));
+  }, [row.id]);
+  const proposed = new Map(data?.proposal?.cells?.map((x) => [x.key, x]));
+  const keys = Array.from(
+    new Set([
+      ...proposed.keys(),
+      ...(data?.proposal?.missing || []),
+      ...Object.keys(data?.current || {}),
+      ...Object.keys(data?.applied || {}),
+    ]),
+  ).sort(
+    (a, b) =>
+      Number(a.match(/\d+$/)?.[0] || 0) - Number(b.match(/\d+$/)?.[0] || 0) ||
+      a.localeCompare(b, "vi", { numeric: true }),
+  );
+  return (
+    <Modal title="Đối chiếu lượt đọc" wide close={close}>
+      <div className="apart wrap">
+        <div>
+          <b>
+            {row.title} · Trang {row.page_no}
+          </b>
+          <small>
+            {row.name} (@{row.account}) · {row.kind} · {date(row.created)}
+          </small>
+        </div>
+        <button className="primary" onClick={open}>
+          Mở biên bản
+        </button>
+      </div>
+      <Warn text={err} />
+      {busy && <Busy />}
+      {data && (
+        <div className="split audit">
+          <section className="stack">
+            {data.has_photo ? (
+              <>
+                <div
+                  className={"photo " + (zoom ? "zoom" : "")}
+                  onClick={() => toggle(!zoom)}
+                >
+                  <img
+                    alt="Ảnh đối chiếu"
+                    src={"/api/activity/" + row.id + "/photo"}
+                  />
+                </div>
+                <small>Chạm ảnh để phóng to. Kéo để xem từng vùng.</small>
+              </>
+            ) : (
+              <p>Không có ảnh lưu cho lượt này.</p>
+            )}
+            <b>
+              {data.revision
+                ? Object.keys(data.applied).length +
+                  " ô xác nhận · Bản " +
+                  data.revision
+                : data.proposal.cells
+                  ? "Chưa lưu đề xuất"
+                  : "Không có dữ liệu đề xuất lưu kèm"}
+            </b>
+            <small>
+              Ô vàng có sai khác hoặc cần kiểm tra. Dấu — là không có giá trị.
+              Xem Lịch sử trong biên bản để biết ai sửa sau đó.
+            </small>
+          </section>
+          <section className="stack">
+            <label className="row">
+              <input
+                type="checkbox"
+                checked={diff}
+                onChange={(e) => filter(e.target.checked)}
+              />
+              Chỉ hiện ô cần kiểm tra
+            </label>
+            <div className="auditlist">
+              <div className="auditrow heading">
+                <b>Ô</b>
+                <b>AI đọc</b>
+                <b>Đã lưu</b>
+                <b>Hiện tại</b>
+              </div>
+              {keys.map((k) => {
+                const item = proposed.get(k),
+                  ai = item?.value,
+                  saved = data.applied[k],
+                  now = data.current[k],
+                  prior = data.proposal.before?.[k];
+                const flag =
+                  !ai ||
+                  ai !== now ||
+                  (saved && saved !== now) ||
+                  item?.confidence !== "high";
+                if (diff && !flag) return null;
+                return (
+                  <div
+                    key={k}
+                    className={"auditrow " + (flag ? "uncertain" : "")}
+                  >
+                    <b>{k}</b>
+                    <span>{ai || "—"}</span>
+                    <span>{saved || "—"}</span>
+                    <span>{now || "—"}</span>
+                    {prior && <small>Trước lượt đọc · {prior}</small>}
+                    {item?.confidence !== "high" && item?.reason && (
+                      <small>{item.reason}</small>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        </div>
+      )}
+    </Modal>
+  );
+}

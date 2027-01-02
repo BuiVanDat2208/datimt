@@ -10,6 +10,7 @@ from fastapi import HTTPException
 from openpyxl import load_workbook
 from PIL import Image
 
+from . import orient
 from .forms import W, checked, fail, inspect_excel, word_text, xml
 from .image_processor import preprocess_scan_image
 from .pdf_forms import inspect_pdf
@@ -168,6 +169,12 @@ def suggest(sheet, current, raw, name, angle, instruction, verify=False):
     if vrv:
         instruction += " Bảng bảo trì: H và M đến S ghi đúng OK hoặc NG theo dấu tích, F ghi kiểu máy. Không dùng chữ ngày giờ đóng trên ảnh làm mã thiết bị. Đọc kỹ số thập phân từng hàng. Không đọc tên hay chữ ký trong vùng xác nhận."
         current = {**current, **{k: "" for k in ["A14", "J14", "N14", "R14"]}}
+        instruction += """ Đọc từng dòng có THIẾT BỊ thật, giữ thứ tự STT 1 đến 5 tương ứng hàng Excel 8 đến 12.
+B=tầng (không nhầm với số thứ tự), C=vị trí, D=mã thiết bị gồm cả 2 dòng, E=model nếu có, F=kiểu máy,
+G=nhiệt độ trước, H=tình trạng trước, I=khác, J=nhiệt độ sau, K=tốc độ gió, L=dòng điện.
+M N O P Q R S lần lượt là 7 cột kiểm tra sau, T=khác, U=ghi chú.
+Đọc hết B đến U cho từng dòng trước khi qua dòng khác. Không điền dòng chỉ có STT in sẵn.
+Không lấy dấu thời gian, địa điểm đóng trên ảnh làm khách hàng hoặc địa chỉ. Chỉ lấy đúng nội dung ngay sau nhãn."""
     first = read_once(sheet, current, raw, name, angle, instruction)
     if verify:
         try:
@@ -189,9 +196,13 @@ def suggest(sheet, current, raw, name, angle, instruction, verify=False):
             others = {x["key"]: x for x in second["cells"]}
             for item in first["cells"]:
                 alt = others.pop(item["key"], None)
-                if not alt or item["value"].replace(",", ".") != alt["value"].replace(
-                    ",", "."
-                ):
+
+                def normalized(value):
+                    if vrv and re.fullmatch(r"D(8|9|10|11|12)", item["key"]):
+                        return "".join(value.split()).upper()
+                    return value.replace(",", ".")
+
+                if not alt or normalized(item["value"]) != normalized(alt["value"]):
                     item.update(
                         confidence="low",
                         reason="Lượt hai đọc được " + alt["value"]
@@ -218,6 +229,27 @@ def suggest(sheet, current, raw, name, angle, instruction, verify=False):
                 item.update(
                     confidence="medium",
                     reason="Đối chiếu mã và số đo với ảnh gốc trước khi chọn.",
+                )
+    if vrv:
+        active = set()
+        for k in [*current, *(item["key"] for item in first["cells"])]:
+            if re.fullmatch(r"[CDGJKL](8|9|10|11|12)", k):
+                active.add(k[1:])
+        if active:
+            active.update(str(n) for n in range(8, max(map(int, active)) + 1))
+        expected = {c + row for row in active for c in "BCDFGHJKLMNOPQRS"}
+        present = {x["key"] for x in first["cells"]}
+        first["missing"] = sorted(
+            (expected & set(sheet["fields"])) - present - set(current)
+        )
+        for x in first["cells"]:
+            if (
+                re.fullmatch(r"[B-U](8|9|10|11|12)", x["key"])
+                and x["key"][1:] not in active
+            ):
+                x.update(
+                    confidence="low",
+                    reason="Không thấy thiết bị hoặc số đo trên dòng này.",
                 )
     first["cells"].sort(key=lambda x: x["confidence"] == "high")
     return first
@@ -253,7 +285,15 @@ Yêu cầu bổ sung về ánh xạ: """
         + context
     )
     parts = source_parts(raw, name, angle)
-    result = request_ai(prompt, parts[:1] if second else parts, CELLS)
+    if second and parts and parts[0][0] == "image/jpeg":
+        image = Image.open(io.BytesIO(parts[0][1]))
+        w, h = image.size
+        parts = [parts[0]] + [
+            ("image/jpeg", orient.jpeg(image.crop(box)))
+            for box in [(0, 0, int(w * 0.67), h), (int(w * 0.38), 0, w, h)]
+        ]
+        prompt += "\\nẢnh đầu là toàn trang, hai ảnh sau là phần trái và phần phải có chồng lấn của cùng trang. So khớp từng dòng, không nhân đôi."
+    result = request_ai(prompt, parts, CELLS)
     allowed = set(empty)
     out = []
     refused = 0
@@ -262,6 +302,12 @@ Yêu cầu bổ sung về ánh xạ: """
             continue
         k = str(item.get("key", "")).strip().upper()
         v = str(item.get("value", "")).strip()
+        if "VRV/VRF" in sheet["fixed"].get("A1", "") and re.fullmatch(
+            r"[HM-S](8|9|10|11|12)", k
+        ):
+            v = v.upper().strip()
+            if v not in ("OK", "NG"):
+                continue
         if k not in allowed or not v or len(v) > 2000:
             refused += 1
             continue

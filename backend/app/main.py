@@ -13,7 +13,7 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import Field
 
-from . import auth, forms, pdf_forms, vision
+from . import auth, forms, orient, pdf_forms, vision
 from .auth import Model, admin, current, db_for, error, uid
 from .db import Database
 
@@ -157,7 +157,7 @@ def save(t, d, u, action, changes=None):
         ),
     )
     log(t, d, u, action, changes)
-    return {"rev": d["rev"]}
+    return {"rev": d["rev"], "saved": len((changes or {}).get("cells", {}))}
 
 
 def page(d, i):
@@ -173,7 +173,7 @@ def owner(d):
 
 @app.get("/api/health")
 def health():
-    return {"status": "ok", "version": "3.0"}
+    return {"status": "ok", "version": "3.1"}
 
 
 @app.get("/api/templates")
@@ -285,10 +285,51 @@ def listing(u=Depends(current), db=Depends(db_for)):
 @app.get("/api/activity")
 def activity(u=Depends(admin), db=Depends(db_for)):
     with db.tx() as t:
-        return t.all("""SELECT s.*,p.name,p.account,d.title,f.name AS folder FROM scan_events s
+        return t.all("""SELECT s.*,p.name,p.account,d.title,f.name AS folder,r.revision FROM scan_events s
+        LEFT JOIN scan_reviews r ON r.event=s.id
         JOIN people p ON p.id=s.actor JOIN documents d ON d.id=s.doc
         LEFT JOIN document_folder df ON df.doc=s.doc LEFT JOIN folders f ON f.id=df.folder
         ORDER BY s.created DESC LIMIT 300""")
+
+
+@app.get("/api/activity/{event}")
+def review(event: str, u=Depends(admin), db=Depends(db_for)):
+    with db.tx() as t:
+        row = t.one(
+            """SELECT s.*,r.proposal,r.applied,r.revision,(r.photo IS NOT NULL) AS has_photo
+        FROM scan_events s LEFT JOIN scan_reviews r ON s.id=r.event WHERE s.id=?""",
+            (event,),
+        )
+        if not row:
+            error(404, "Không có lượt đọc này.")
+        d = entry(t, row["doc"], u)
+        row["proposal"] = json.loads(row["proposal"] or "{}")
+        row["applied"] = json.loads(row["applied"] or "{}")
+        row["current"] = d["entries"].get(str(row["page_no"] - 1), {})
+        return row
+
+
+@app.get("/api/activity/{event}/photo")
+def photo(event: str, u=Depends(admin), db=Depends(db_for)):
+    with db.tx() as t:
+        row = t.one("SELECT photo FROM scan_reviews WHERE event=?", (event,))
+        if not row or not row["photo"]:
+            error(404, "Không có ảnh đối chiếu.")
+        return Response(bytes(row["photo"]), media_type="image/jpeg")
+
+
+@app.post("/api/docs/{did}/orientation")
+def orientation(
+    did: str, file: UploadFile = File(...), u=Depends(current), db=Depends(db_for)
+):
+    with db.tx() as t:
+        entry(t, did, u, True, metadata=True)
+    auth.limit(db, "orientation" + u["id"], 60, 3600)
+    raw = upload(file)
+    try:
+        return orient.detect(raw)
+    except Exception:
+        return {"angle": 0, "certain": False}
 
 
 @app.post("/api/docs")
@@ -382,6 +423,7 @@ class Patch(Model):
     sheet: int
     values: dict[str, str] = Field(min_length=1, max_length=800)
     before: dict[str, str]
+    event: str | None = None
     source: Literal["manual", "ai"] = "manual"
 
 
@@ -394,6 +436,22 @@ def edit(did: str, body: Patch, u=Depends(current), db=Depends(db_for)):
         keys = set(body.values)
         if keys - set(s["fields"]) or keys != set(body.before):
             error(422, "Chỉ có thể ghi vào các trường trống của mẫu gốc.")
+        if body.event:
+            audit = t.one(
+                """SELECT r.proposal,r.revision FROM scan_reviews r JOIN scan_events s ON s.id=r.event
+             WHERE s.id=? AND s.doc=? AND s.actor=? AND s.page_no=? AND s.outcome='Đã đọc'""",
+                (body.event, did, u["id"], body.sheet + 1),
+            )
+            if not audit or audit["revision"] is not None or body.source != "ai":
+                error(409, "Lượt đọc không còn hợp lệ. Hãy mở lại biên bản.")
+            proposal = json.loads(audit["proposal"])
+            allowed = {x["key"] for x in proposal["cells"]} | set(
+                proposal.get("missing", [])
+            )
+            if keys - allowed or any(
+                body.before[k] != proposal["before"].get(k, "") for k in keys
+            ):
+                error(422, "Dữ liệu không khớp lượt đọc.")
         conflicts = [
             k for k in keys if old.get(k, "") not in (body.before[k], body.values[k])
         ]
@@ -419,14 +477,19 @@ def edit(did: str, body: Patch, u=Depends(current), db=Depends(db_for)):
                 old[k] = val
             else:
                 old.pop(k, None)
+        if body.event:
+            t.run(
+                "UPDATE scan_reviews SET applied=?,revision=? WHERE event=?",
+                (dumps(body.values), d["rev"] + int(bool(delta)), body.event),
+            )
         if not delta:
-            return {"rev": d["rev"]}
+            return {"rev": d["rev"], "saved": 0}
         return save(
             t,
             d,
             u,
             "Duyệt kết quả AI" if body.source == "ai" else "Sửa dữ liệu",
-            {"sheet": body.sheet, "cells": delta},
+            {"sheet": body.sheet, "cells": delta, "event": body.event},
         )
 
 
@@ -585,6 +648,7 @@ def scan(
     angle: int = Form(0),
     verify: bool = Form(False),
     camera: bool = Form(False),
+    compare: bool = Form(False),
     instruction: str = Form("", max_length=400),
     file: UploadFile = File(...),
     u=Depends(current),
@@ -608,16 +672,27 @@ def scan(
         else "Tải ảnh"
     )
     event = uid()
+    previous = d["entries"].get(str(sheet), {})
+    picture = None
+    if kind != "Tài liệu":
+        try:
+            picture = orient.jpeg(orient.preview(data).rotate(-angle, expand=True))
+        except Exception:
+            pass
     with db.tx(True) as t:
         t.run(
             "INSERT INTO scan_events VALUES(?,?,?,?,?,?,?,?)",
             (event, did, u["id"], timestamp(), kind, sheet + 1, "Đang đọc", 0),
         )
+        t.run(
+            "INSERT INTO scan_reviews(event,photo,proposal) VALUES(?,?,?)",
+            (event, picture, "{}"),
+        )
     try:
         with vision.GATE:
             result = vision.suggest(
                 s,
-                d["entries"].get(str(sheet), {}),
+                {} if compare else previous,
                 data,
                 name,
                 angle,
@@ -632,7 +707,16 @@ def scan(
                 "UPDATE scan_events SET outcome=? WHERE id=?", ("Chưa đọc được", event)
             )
         raise
+    result["event"] = event
+    result["before"] = {
+        k: previous[k]
+        for k in previous
+        if k in ({x["key"] for x in result["cells"]} | set(result.get("missing", [])))
+    }
     with db.tx(True) as t:
+        t.run(
+            "UPDATE scan_reviews SET proposal=? WHERE event=?", (dumps(result), event)
+        )
         t.run(
             "UPDATE scan_events SET outcome=?,proposed=? WHERE id=?",
             ("Đã đọc", len(result["cells"]), event),

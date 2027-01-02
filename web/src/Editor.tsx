@@ -408,21 +408,30 @@ export default function Editor({
   async function save(
     values: Record<string, string>,
     initial?: Record<string, string>,
+    event?: string,
   ) {
     try {
-      await api(
+      const receipt = await api(
         path,
         {
           sheet: index,
+          event,
           values,
           before:
             initial ||
             Object.fromEntries(Object.keys(values).map((k) => [k, ""])),
-          source: initial ? "manual" : "ai",
+          source: event ? "ai" : "manual",
         },
         "PATCH",
       );
-      notify("Đã lưu vào biên bản");
+      notify(
+        receipt.saved === 0
+          ? "Không có giá trị thay đổi"
+          : "Đã lưu " +
+              (receipt.saved ?? Object.keys(values).length) +
+              " ô · Bản " +
+              receipt.rev,
+      );
       await load();
     } catch (e: any) {
       if (e.status === 409) {
@@ -432,7 +441,7 @@ export default function Editor({
             "Ô " +
               e.conflicts.join(", ") +
               " vừa được người khác sửa. " +
-              (initial
+              (!event
                 ? "Chọn giá trị bên dưới."
                 : "Bỏ chọn các ô này hoặc đọc lại trước khi lưu."),
           );

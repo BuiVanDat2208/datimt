@@ -321,3 +321,57 @@ def test_second_read_conflict(monkeypatch):
     assert len(r["cells"]) == 2
     assert all(c["confidence"] != "high" for c in r["cells"])
     assert "19,2" in r["cells"][0]["reason"]
+
+
+def test_scan_evidence_permissions_and_revision(clients, monkeypatch):
+    a = clients[0]
+    worker = TestClient(app, headers=HEAD)
+    add(a, worker, "evidenceuser")
+    path = (
+        "/api/docs/"
+        + ok(
+            worker.post(
+                "/api/docs", data={"title": "Review", "template": "acceptance_minutes"}
+            )
+        )["id"]
+    )
+    raw = io.BytesIO()
+    vision.Image.new("RGB", (200, 350), "white").save(raw, "JPEG")
+    ok(patch(worker, path, {"B3": "old"}))
+    monkeypatch.setattr(
+        vision,
+        "request_ai",
+        lambda *args: {"cells": [{"key": "B3", "value": "19,2", "confidence": "high"}]},
+    )
+    scan = ok(
+        worker.post(
+            path + "/scan",
+            data={"compare": "true", "angle": "270"},
+            files={"file": ("scan.jpg", raw.getvalue())},
+        )
+    )
+    assert scan["before"] == {"B3": "old"}
+    link = "/api/activity/" + scan["event"]
+    assert (
+        worker.get(link).status_code == worker.get(link + "/photo").status_code == 403
+    )
+    assert vision.Image.open(io.BytesIO(a.get(link + "/photo").content)).size == (
+        350,
+        200,
+    )
+    body = dict(
+        event=scan["event"],
+        source="ai",
+        sheet=0,
+        before=scan["before"],
+        values={"B3": "14,2"},
+    )
+    assert a.patch(path, json=body).status_code == 409
+    assert ok(worker.patch(path, json=body))["saved"] == 1
+    assert worker.patch(path, json=body).status_code == 409
+    ok(patch(a, path, {"B3": "14,3"}, {"B3": "14,2"}))
+    evidence = ok(a.get(link))
+    assert evidence["proposal"]["cells"][0]["value"] == "19,2"
+    assert evidence["applied"]["B3"] == "14,2"
+    assert evidence["current"]["B3"] == "14,3"
+    assert ok(worker.get(path + "/history"))[1]["changes"]["event"] == scan["event"]
