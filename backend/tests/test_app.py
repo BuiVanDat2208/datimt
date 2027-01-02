@@ -283,7 +283,20 @@ def test_folders_and_activity(clients, monkeypatch):
         d["uploader"] == "employee03" and d["scans"] == 1
         for d in ok(admin.get("/api/docs"))
     )
+    version = ok(worker.get(paths[0]))["rev"]
+    assert (
+        ok(worker.get("/api/home")) == ok(worker.get("/api/session?home=true"))["home"]
+    )
+    assert len(ok(worker.get("/api/home"))["docs"]) == 4
+    assert ok(stranger.get("/api/session?home=true"))["home"] == dict(
+        folders=[], docs=[]
+    )
     grant("view")
+    assert ok(worker.get(paths[0] + "?since=" + str(version))) == {
+        "same": True,
+        "permission": "view",
+        "closed": 0,
+    }
     assert patch(worker, paths[0], {"B3": "1"}).status_code == 403
     grant("none")
     assert len(ok(worker.get("/api/docs"))) == 1
@@ -634,3 +647,80 @@ def test_fault_sheet(clients, ext):
     else:
         pages = pdf_forms.PdfReader(out).pages
         assert len(pages) == 2 and meta["note"] in pages[-1].extract_text()
+
+
+def test_bootstrap_is_private(clients):
+    admin = clients[0]
+    guest = TestClient(app, headers=HEAD)
+    assert "home" not in ok(guest.get("/api/session?home=true"))
+    assert guest.get("/api/home").status_code == 401
+    response = admin.get("/api/session?home=true")
+    assert "no-store" in response.headers["cache-control"]
+    snap = ok(response)["home"]
+    assert snap["docs"] == ok(admin.get("/api/docs"))
+    assert snap["folders"] == ok(admin.get("/api/folders"))
+    assert "home" not in ok(admin.get("/api/session"))
+    assert all("original" not in d and "entries" not in d for d in snap["docs"])
+
+
+def test_reset_and_logout_do_not_expose_workspace(clients):
+    admin = clients[0]
+    employee = TestClient(app, headers=HEAD)
+    pw = secrets.token_hex(12)
+    ok(
+        admin.post(
+            "/api/people", json=dict(name="Tmp", account="onboarding", password=pw)
+        )
+    )
+    ok(employee.post("/api/login", json=dict(account="onboarding", password=pw)))
+    assert "home" not in ok(employee.get("/api/session?home=true"))
+    assert employee.get("/api/home").status_code == 403
+    ok(employee.post("/api/password", json={"old": pw, "new": secrets.token_hex(12)}))
+    assert ok(employee.get("/api/session?home=true"))["home"] == {
+        "folders": [],
+        "docs": [],
+    }
+    ok(employee.post("/api/logout", json={}))
+    assert "home" not in ok(employee.get("/api/session?home=true"))
+
+
+def test_heavy_queue_allows_other_requests():
+    import asyncio
+    from types import SimpleNamespace
+
+    from app.capacity import Capacity
+
+    async def check():
+        cap = Capacity()
+        hold = asyncio.Event()
+        reached = asyncio.Event()
+        current = 0
+        peak = 0
+
+        async def task(req):
+            nonlocal current, peak
+            current += 1
+            peak = max(current, peak)
+            if current == 2:
+                reached.set()
+            await hold.wait()
+            current -= 1
+            return 200
+
+        req = SimpleNamespace(
+            method="POST", url=SimpleNamespace(path="/api/docs/demo/scan")
+        )
+        jobs = [asyncio.create_task(cap.dispatch(req, task)) for _ in range(50)]
+        await asyncio.wait_for(reached.wait(), timeout=2)
+        get = SimpleNamespace(method="GET", url=SimpleNamespace(path="/api/home"))
+        assert (
+            await asyncio.wait_for(
+                cap.dispatch(get, lambda _: asyncio.sleep(0, result=200)), timeout=1
+            )
+            == 200
+        )
+        hold.set()
+        assert await asyncio.gather(*jobs) == [200] * 50
+        assert peak == 2
+
+    asyncio.run(check())

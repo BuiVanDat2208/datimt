@@ -1,4 +1,5 @@
-import { useEffect, useState, ReactNode } from "react";
+import { readRequest } from "./connection";
+import { useEffect, useState, ReactNode, useRef } from "react";
 import {
   X,
   AlertCircle,
@@ -60,6 +61,7 @@ export type Doc = {
 export const ext = (name: string) => name.split(".").pop()!.toLowerCase();
 export const date = (t: number) =>
   new Date(t).toLocaleString("vi-VN", {
+    timeZone: "Asia/Ho_Chi_Minh",
     day: "2-digit",
     month: "2-digit",
     year: "numeric",
@@ -77,7 +79,8 @@ export async function api(
   blob = false,
 ) {
   const multi = body instanceof FormData;
-  const result = await fetch("/api/" + path, {
+  const request = body === undefined && !method ? readRequest : fetch;
+  const result = await request("/api/" + path, {
     method: method || (body === undefined ? "GET" : "POST"),
     cache: "no-store",
     headers: {
@@ -103,8 +106,10 @@ export async function api(
 export function useJob() {
   const [busy, setBusy] = useState(false),
     [err, setErr] = useState("");
+  const pending = useRef(false);
   async function run(fn: () => Promise<unknown>) {
-    if (busy) return;
+    if (pending.current) return;
+    pending.current = true;
     setBusy(true);
     setErr("");
     try {
@@ -112,6 +117,7 @@ export function useJob() {
     } catch (e) {
       setErr(message(e));
     } finally {
+      pending.current = false;
       setBusy(false);
     }
   }
@@ -136,8 +142,8 @@ export function Busy({ text = "Đang tải…" }: { text?: string }) {
 export function Brand() {
   return (
     <div className="brand">
-      <img src="/icon-192.png?v=32" width="38" height="38" />
-      Dat<span>IMT</span>
+      <img src="/icon-192.png?v=35" width="44" height="44" alt="" />
+      <b>IMT</b> <span>Management</span>
     </div>
   );
 }

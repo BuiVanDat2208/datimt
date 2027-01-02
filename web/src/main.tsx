@@ -1,4 +1,7 @@
-import React, { useEffect, useState } from "react";
+/// <reference types="vite/client" />
+import { Connecting } from "./Connecting";
+import { useRefresh } from "./connection";
+import React, { useEffect, useState, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import {
   ArrowRight,
@@ -46,10 +49,17 @@ import Editor from "./Editor";
 import "./style.css";
 import "./work.css";
 import "./imt.css";
+import "./identity.css";
 import { Attendance } from "./Fieldwork";
 import { Clock } from "lucide-react";
 
-type Session = { user: Person | null; setup: boolean; ai: boolean };
+type Workspace = { docs: RecordDoc[]; folders: Folder[] };
+type Session = {
+  user: Person | null;
+  setup: boolean;
+  ai: boolean;
+  home?: Workspace;
+};
 const token = new URLSearchParams(location.hash.slice(1)).get("activate") || "";
 if (token) history.replaceState({}, "", location.pathname);
 const pathDoc = () => new URLSearchParams(location.search).get("doc") || "";
@@ -575,18 +585,20 @@ function FoldersPanel({
   );
 }
 function Home({
+  initial,
   go,
   me,
   ai,
 }: {
+  initial?: Workspace;
   go: (id: string) => void;
   me: Person;
   ai: boolean;
 }) {
   const [review, inspect] = useState<EventRow>();
   const isAdmin = me.role === "admin";
-  const [docs, setDocs] = useState<RecordDoc[]>([]),
-    [folders, setFolders] = useState<Folder[]>([]),
+  const [docs, setDocs] = useState<RecordDoc[]>(initial?.docs || []),
+    [folders, setFolders] = useState<Folder[]>(initial?.folders || []),
     [modal, show] = useState(""),
     [q, search] = useState(""),
     [state, filter] = useState("all"),
@@ -595,36 +607,63 @@ function Home({
       () => sessionStorage.getItem("dir:" + me.id) || "all",
     ),
     [copy, reuse] = useState<RecordDoc>();
-  const { busy, err, run, setErr } = useJob();
+  const { err, setErr } = useJob();
   function select(id: string) {
     focus(id);
     sessionStorage.setItem("dir:" + me.id, id);
     search("");
     filter("all");
   }
+  const generation = useRef(0);
+  const loading = useRef(false);
+  const [waiting, wait] = useState(!initial);
+  const activityMode = fid === "activity" && isAdmin;
   async function load() {
-    const [f, d, ev] = await Promise.all([
-      api("folders"),
-      api("docs"),
-      isAdmin ? api("activity") : Promise.resolve([]),
-    ]);
-    setFolders(f);
-    setDocs(d);
-    setEvents(ev);
-    setErr("");
+    if (loading.current) return;
+    loading.current = true;
+    const ticket = ++generation.current;
+    try {
+      if (activityMode) {
+        const rows = await api("activity");
+        if (ticket === generation.current) setEvents(rows);
+      } else {
+        const data: Workspace = await api("home");
+        if (ticket !== generation.current) return;
+        setFolders(data.folders);
+        setDocs(data.docs);
+      }
+      if (ticket === generation.current) setErr("");
+    } catch (e) {
+      if (ticket === generation.current) setErr(message(e));
+    } finally {
+      if (ticket === generation.current) {
+        loading.current = false;
+        wait(false);
+      }
+    }
+  }
+  const first = useRef(true);
+  useEffect(() => {
+    if (!first.current || !initial || activityMode) {
+      wait(true);
+      void load();
+    }
+    first.current = false;
+    return () => {
+      generation.current++;
+      loading.current = false;
+    };
+  }, [activityMode]);
+  useEffect(() => {
     if (
+      !waiting &&
+      !err &&
       !["all", "personal", "activity"].includes(fid) &&
-      !f.some((a: Folder) => a.id === fid)
+      !folders.some((f) => f.id === fid)
     )
       select("all");
-  }
-  useEffect(() => {
-    run(load);
-    const t = setInterval(() => {
-      if (!document.hidden) load().catch((e) => setErr(message(e)));
-    }, 20000);
-    return () => clearInterval(t);
-  }, [fid]);
+  }, [folders, waiting, err, fid]);
+  useRefresh(load, 20000);
   const folder = folders.find((f) => f.id === fid),
     history = fid === "activity" && isAdmin;
   const subset = docs.filter(
@@ -788,7 +827,9 @@ function Home({
                 <Icon />
                 <span>
                   {title}
-                  <strong>{num}</strong>
+                  <strong data-large={num >= 100 ? "" : undefined}>
+                    {num}
+                  </strong>
                 </span>
               </button>
             ))}
@@ -803,13 +844,13 @@ function Home({
           <Search />
           <input
             type="search"
-            placeholder="Tìm biên bản, thư mục hoặc nhân viên"
+            placeholder="Tìm tên, thư mục, nhân viên"
             value={q}
             onChange={(e) => search(e.target.value)}
           />
         </label>
         <div className="panel rec">
-          {busy ? (
+          {waiting ? (
             <div className="empty">
               <Busy />
             </div>
@@ -933,7 +974,13 @@ function Home({
           close={() => show("")}
           created={(id) => {
             show("");
+            wait(true);
             select(id);
+            if (!activityMode) {
+              generation.current++;
+              loading.current = false;
+              void load();
+            }
           }}
         />
       )}
@@ -949,23 +996,44 @@ function App() {
     [menu, show] = useState(false),
     [change, edit] = useState(false);
   const me = session?.user;
+  const startup = useRef(0);
+  const connected = useRef(false);
   const start = () => {
+    const attempt = ++startup.current;
+    connected.current = false;
     warn("");
-    api("session")
-      .then(set)
-      .catch((e) => warn(message(e)));
+    api(pathDoc() ? "session" : "session?home=true")
+      .then((result) => {
+        if (attempt !== startup.current) return;
+        connected.current = true;
+        set(result);
+      })
+      .catch((e) => {
+        if (attempt === startup.current) warn(message(e));
+      });
   };
   useEffect(() => {
     start();
+    const resume = () => {
+      if (!connected.current) start();
+    };
+    window.addEventListener("online", resume);
     const expire = () => {
-      set((s) => (s ? { ...s, user: null } : s));
+      startup.current++;
+      set((s) => (s ? { ...s, user: null, home: undefined } : s));
+      manage(false);
+      punch(false);
       show(false);
       edit(false);
     };
     window.addEventListener("expired", expire);
-    return () => window.removeEventListener("expired", expire);
+    return () => {
+      window.removeEventListener("online", resume);
+      window.removeEventListener("expired", expire);
+    };
   }, []);
   const go = (id: string) => {
+    set((s) => (s?.home ? { ...s, home: undefined } : s));
     open(id);
     manage(false);
     punch(false);
@@ -980,19 +1048,7 @@ function App() {
       alert("Chưa đăng xuất được. Kiểm tra mạng.");
     }
   };
-  if (error)
-    return (
-      <div className="empty">
-        <Warn text={error} />
-        <button onClick={start}>Thử lại</button>
-      </div>
-    );
-  if (!session)
-    return (
-      <div className="empty">
-        <Busy text="Đang kết nối DatIMT…" />
-      </div>
-    );
+  if (error || !session) return <Connecting error={error} retry={start} />;
   if (!me)
     return (
       <Auth
@@ -1090,7 +1146,13 @@ function App() {
         ) : people ? (
           <People />
         ) : (
-          <Home go={go} me={me} ai={session.ai} />
+          <Home
+            key={me.id}
+            initial={session.home}
+            go={go}
+            me={me}
+            ai={session.ai}
+          />
         )}
       </main>
       {change && changeForm}
@@ -1098,7 +1160,7 @@ function App() {
   );
 }
 createRoot(document.getElementById("root")!).render(<App />);
-if ("serviceWorker" in navigator)
+if (import.meta.env.PROD && "serviceWorker" in navigator)
   navigator.serviceWorker.register("/sw.js").catch(() => {});
 
 type Snapshot = {

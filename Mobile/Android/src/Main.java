@@ -66,7 +66,7 @@ public final class Main extends Activity {
             }
             public void onReceivedError(WebView v,WebResourceRequest r,WebResourceError error){
                 if(r.isForMainFrame() && !isFinishing()) new AlertDialog.Builder(Main.this)
-                    .setTitle("Chưa kết nối được DatIMT").setMessage("Kiểm tra kết nối Internet và thử lại.")
+                    .setTitle("Chưa kết nối được IMT Management").setMessage("Kiểm tra kết nối Internet và thử lại.")
                     .setPositiveButton("Thử lại",(d,x)->web.loadUrl(HOME)).setNegativeButton("Đóng",(d,x)->finish()).show();
             }
         });
@@ -92,7 +92,7 @@ public final class Main extends Activity {
                         camera=Files.create(Main.this,"camera.jpg");
                         Uri uri=Files.uri(camera);
                         req=new Intent(MediaStore.ACTION_IMAGE_CAPTURE).putExtra(MediaStore.EXTRA_OUTPUT,uri).addFlags(GRANTS);
-                        req.setClipData(ClipData.newRawUri("DatIMT",uri));
+                        req.setClipData(ClipData.newRawUri("IMT Management",uri));
                     }else{
                         req=new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*").putExtra(Intent.EXTRA_ALLOW_MULTIPLE,multiple);
                     }
@@ -145,7 +145,7 @@ public final class Main extends Activity {
             String name=URLDecoder.decode(c.getHeaderField("Content-Disposition").split("UTF-8''",2)[1],"UTF-8");
             if(!name.matches(".*\\.(xlsx|docx|pdf)")) throw new IOException();
             String mime=c.getContentType();
-            if(name.length()>55 || name.startsWith(".")) name="DatIMT"+name.substring(name.lastIndexOf('.'));
+            if(name.length()>55 || name.startsWith(".")) name="IMT Management"+name.substring(name.lastIndexOf('.'));
             File f=Files.create(this,name);
             copy(c.getInputStream(),new FileOutputStream(f));
             runOnUiThread(()->{
@@ -155,7 +155,7 @@ public final class Main extends Activity {
                     if(share){
                         Uri u=Files.uri(f);
                         Intent send=new Intent(Intent.ACTION_SEND).setType(mime).putExtra(Intent.EXTRA_STREAM,u).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-                        send.setClipData(ClipData.newRawUri("DatIMT",u));
+                        send.setClipData(ClipData.newRawUri("IMT Management",u));
                         startActivity(Intent.createChooser(send,"Chia sẻ biên bản"));
                     }else{
                         saving=f;

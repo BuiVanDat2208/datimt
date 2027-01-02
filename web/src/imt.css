@@ -626,3 +626,22 @@ nav button:hover,
     font-size: 13px;
   }
 }
+
+.connecting {
+  min-height:100vh;
+  min-height:100dvh;
+  display:grid;
+  place-items:center;
+  text-align:center;
+  background:white;
+  padding:24px;
+}
+.connecting > div {display:grid; justify-items:center; gap:16px; max-width:340px;}
+.connecting .brand {font-size:27px;margin-bottom:10px}
+.connecting .brand img {width:54px;height:54px;}
+.connecting h2 {font-size:19px;}
+.connecting p {margin:0;font-size:15px;}
+.connecting-progress {height:4px; width:180px; border-radius:10px; background:#e6ebf6; overflow:hidden}
+.connecting-progress::after {display:block;content:"";width:45%;height:100%;border-radius:inherit;background:#30448c;animation:connect 1.3s ease-in-out infinite alternate}
+@keyframes connect {to{transform:translateX(125%)}}
+@media(prefers-reduced-motion:reduce){.connecting-progress::after{animation:none;width:100%}}

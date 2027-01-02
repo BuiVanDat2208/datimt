@@ -12,6 +12,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import Field
+from starlette.middleware.gzip import GZipMiddleware
 
 from . import (
     attachments,
@@ -23,19 +24,23 @@ from . import (
     orient,
     pdf_forms,
     vision,
+    workspace,
 )
 from .auth import Model, admin, current, db_for, error, uid
+from .capacity import Capacity
 from .db import Database
 
 
 @asynccontextmanager
 async def lifespan(api):
+    api.state.capacity = Capacity()
     api.state.db = Database()
     yield
     api.state.db.close()
 
 
 app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+app.add_middleware(GZipMiddleware, minimum_size=1024, compresslevel=4)
 app.include_router(auth.router)
 app.include_router(fieldwork.router)
 
@@ -51,7 +56,8 @@ async def headers(req: Request, call_next):
         size = req.headers.get("content-length", "")
         if not size.isdigit() or int(size) > 13 * 1024**2:
             return JSONResponse({"detail": "Yêu cầu quá lớn. Tệp tối đa 12 MB."}, 413)
-    res = await call_next(req)
+    req.state.received = timestamp()
+    res = await req.app.state.capacity.dispatch(req, call_next)
     res.headers.update(
         {
             "X-Frame-Options": "DENY",
@@ -61,6 +67,8 @@ async def headers(req: Request, call_next):
             "Permissions-Policy": "camera=(self), microphone=(), geolocation=(self)",
             "Cache-Control": "private, no-store"
             if req.url.path.startswith("/api/")
+            else "public, max-age=31536000, immutable"
+            if res.status_code == 200 and req.url.path.startswith("/assets/")
             else "no-cache",
         }
     )
@@ -149,24 +157,31 @@ def log(t, d, u, action, changes=None):
     )
 
 
-def save(t, d, u, action, changes=None):
+def save(t, d, u, action, changes=None, *, layout_changed=True):
     d["rev"] += 1
     encoded = dumps(d["entries"])
     if len(encoded) > 2000000:
         error(422, "Đã đạt giới hạn nội dung. Vui lòng tạo biên bản tiếp theo.")
-    t.run(
-        """UPDATE documents SET layout=?,entries=?,rev=?,editor=?,modified=?,closed=?,title=? WHERE id=?""",
-        (
-            dumps(d["layout"]),
-            encoded,
-            d["rev"],
-            u["id"],
-            timestamp(),
-            d["closed"],
-            d["title"],
-            d["id"],
-        ),
-    )
+    # A normal cell change never changes the workbook structure.
+    if not layout_changed:
+        t.run(
+            "UPDATE documents SET entries=?, rev=?, editor=?, modified=? WHERE id=?",
+            (encoded, d["rev"], u["id"], timestamp(), d["id"]),
+        )
+    else:
+        t.run(
+            """UPDATE documents SET layout=?,entries=?,rev=?,editor=?,modified=?,closed=?,title=? WHERE id=?""",
+            (
+                dumps(d["layout"]),
+                encoded,
+                d["rev"],
+                u["id"],
+                timestamp(),
+                d["closed"],
+                d["title"],
+                d["id"],
+            ),
+        )
     log(t, d, u, action, changes)
     return {"rev": d["rev"], "saved": len((changes or {}).get("cells", {}))}
 
@@ -184,7 +199,7 @@ def owner(d):
 
 @app.get("/api/health")
 def health():
-    return {"status": "ok", "version": "3.4"}
+    return {"status": "ok", "version": "3.5"}
 
 
 @app.get("/api/templates")
@@ -202,15 +217,7 @@ class FolderName(Model):
 @app.get("/api/folders")
 def folders(u=Depends(current), db=Depends(db_for)):
     with db.tx() as t:
-        return t.all(
-            """SELECT f.id,f.name,f.owner,p.name AS creator,
-          CASE WHEN f.owner=? OR ?='admin' THEN 'owner' ELSE fm.permission END AS permission,
-          (SELECT count(*) FROM document_folder x WHERE x.folder=f.id) AS total
-          FROM folders f JOIN people p ON p.id=f.owner
-          LEFT JOIN folder_members fm ON fm.folder=f.id AND fm.uid=?
-          WHERE f.owner=? OR ?='admin' OR fm.uid IS NOT NULL ORDER BY f.created DESC""",
-            (u["id"], u["role"], u["id"], u["id"], u["role"]),
-        )
+        return workspace.folders(t, u)
 
 
 @app.post("/api/folders")
@@ -275,22 +282,13 @@ def assign(fid: str, body: Assignment, u=Depends(admin), db=Depends(db_for)):
 @app.get("/api/docs")
 def listing(u=Depends(current), db=Depends(db_for)):
     with db.tx() as t:
-        return t.all(
-            """WITH visible AS (
-        SELECT d.id,d.title,d.filename,d.owner,d.modified,d.closed,d.rev,p.name AS author,e.name AS editor,
-         f.id AS folder,f.name AS folder_name,
-         CASE WHEN ?='admin' OR f.owner=? THEN 'owner'
-         WHEN f.id IS NOT NULL THEN CASE WHEN fm.permission='edit' AND d.owner=? THEN 'owner' ELSE fm.permission END
-         WHEN d.owner=? THEN 'owner' ELSE g.permission END AS permission
-        FROM documents d JOIN people p ON d.owner=p.id JOIN people e ON d.editor=e.id
-        LEFT JOIN document_folder df ON d.id=df.doc LEFT JOIN folders f ON df.folder=f.id
-        LEFT JOIN folder_members fm ON fm.folder=f.id AND fm.uid=?
-        LEFT JOIN grants_doc g ON g.doc=d.id AND g.uid=?)
-        SELECT v.*, (SELECT COUNT(*) FROM scan_events sc WHERE sc.doc=v.id) AS scans,
-        (SELECT p.name FROM scan_events sc JOIN people p ON p.id=sc.actor WHERE sc.doc=v.id ORDER BY sc.created DESC LIMIT 1) AS uploader
-        FROM visible v WHERE permission IS NOT NULL ORDER BY modified DESC""",
-            (u["role"],) + (u["id"],) * 5,
-        )
+        return workspace.listing(t, u)
+
+
+@app.get("/api/home")
+def home(u=Depends(current), db=Depends(db_for)):
+    with db.tx() as t:
+        return workspace.snapshot(t, u)
 
 
 @app.get("/api/activity")
@@ -420,7 +418,11 @@ def detail(did: str, since: int = 0, u=Depends(current), db=Depends(db_for)):
         if since:
             meta = entry(t, did, u, metadata=True)
             if meta["rev"] == since:
-                return {"same": True}
+                return {
+                    "same": True,
+                    "permission": meta["permission"],
+                    "closed": meta["closed"],
+                }
         d = entry(t, did, u)
         d["faults"] = t.one(
             "SELECT COUNT(*) AS n FROM fault_reports WHERE doc=?", (did,)
@@ -428,17 +430,17 @@ def detail(did: str, since: int = 0, u=Depends(current), db=Depends(db_for)):
         d["editor_name"] = t.one("SELECT name FROM people WHERE id=?", (d["editor"],))[
             "name"
         ]
-        for i, sheet in enumerate(d["layout"]):
-            sheet["table"] = continuation.table(sheet, d["entries"].get(str(i), {}))
-            if sheet["table"]:
-                _, heads, _ = matching.catalog(sheet, {}, True)
-                sheet["table"]["device"] = next(
-                    (c for c, h in heads.items() if matching.concept(h) == "device"),
-                    None,
-                )
-                sheet["table"]["headers"] = heads
-            sheet.pop("context", None)
-        return d
+    for i, sheet in enumerate(d["layout"]):
+        sheet["table"] = continuation.table(sheet, d["entries"].get(str(i), {}))
+        if sheet["table"]:
+            _, heads, _ = matching.catalog(sheet, {}, True)
+            sheet["table"]["device"] = next(
+                (c for c, h in heads.items() if matching.concept(h) == "device"),
+                None,
+            )
+            sheet["table"]["headers"] = heads
+        sheet.pop("context", None)
+    return d
 
 
 class AddRow(Model):
@@ -559,6 +561,7 @@ def edit(did: str, body: Patch, u=Depends(current), db=Depends(db_for)):
             if body.source == "ai"
             else "Sửa dữ liệu",
             {"sheet": body.sheet, "cells": delta, "event": body.event},
+            layout_changed=bool(destination),
         )
         return {**receipt, "destination": destination}
 

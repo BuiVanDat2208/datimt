@@ -1,12 +1,19 @@
-# DatIMT 3.4 · Sổ biên bản dùng chung
+# IMT Management 3.5 · Sổ biên bản dùng chung
 
 [**Mở ứng dụng**](https://datimt-scan-v2.onrender.com/) · [Web](web/) · [Máy chủ](backend/app/) · [Android](Mobile/Android/) · [iOS](Mobile/iOS/) · [Mẫu Excel](backend/templates/)
 
-DatIMT giúp đội kỹ thuật chụp ghi chép viết tay, đối chiếu số liệu do Gemini đọc và điền vào mẫu Excel, Word hoặc PDF. Mỗi công trình có thể có một thư mục riêng với nhiều biên bản. Nhóm dùng chung một cơ sở dữ liệu và cần kết nối Internet khi làm việc trên bản trực tuyến.
+IMT Management giúp đội kỹ thuật chụp ghi chép viết tay, đối chiếu số liệu do Gemini đọc và điền vào mẫu Excel, Word hoặc PDF. Mỗi công trình có thể có một thư mục riêng với nhiều biên bản. Nhóm dùng chung một cơ sở dữ liệu và cần kết nối Internet khi làm việc trên bản trực tuyến.
 
 > **Đang tìm mã nguồn trên GitHub?** Chọn nhánh [`datimt-scan-v2`](https://github.com/BuiVanDat2208/datimt/tree/datimt-scan-v2). Tên nhánh được giữ từ phiên bản trước để dịch vụ Render tiếp tục dùng đúng nguồn.
 
-## DatIMT 3.4 · Chấm công nhóm và ghi nhận lỗi máy
+## IMT Management 3.5
+
+- Đổi tên hiển thị và biểu tượng trên web, Android và iOS. Tài khoản, dữ liệu, địa chỉ máy chủ và định danh ứng dụng được giữ nguyên.
+- Khi mở lại, ứng dụng dùng lại giao diện công khai đã tải nếu trình duyệt hỗ trợ. Phiên đăng nhập, danh sách nhân viên, biên bản và ảnh luôn lấy từ máy chủ. Render Free có thể cần thời gian khởi động sau thời gian nghỉ.
+- Khi mạng trở lại, ứng dụng kết nối lại và làm mới dữ liệu. Nếu bạn gặp lỗi khi lưu, hãy đối chiếu ô trước khi bấm lưu lại. Ứng dụng chỉ tự thử lại khi đọc dữ liệu.
+- Trang chủ tải thư mục và danh sách trong cùng yêu cầu kiểm tra phiên. Nhật ký ảnh chỉ tải khi quản trị mở. Chấm công và biên bản tự cập nhật khi quay lại. Các yêu cầu đọc ảnh được xếp hàng riêng để người khác vẫn có thể làm việc.
+
+## Chấm công nhóm và ghi nhận lỗi máy
 
 - Trong biên bản, mở **Ảnh lỗi máy**, chọn dòng nếu bảng hỗ trợ, kiểm tra mã máy, thêm ảnh và mô tả rồi bấm **Lưu lỗi vào biên bản**. Ứng dụng giữ ảnh kèm tên người gửi và thời gian trong lịch sử biên bản. Khi dòng có một cột ghi chú phù hợp và còn đủ chỗ, nội dung sẽ nối vào ô đó. Bản xuất Excel, Word và PDF có phụ lục ảnh lỗi. Mọi người có quyền xem biên bản có thể xem ảnh này.
 - Mở **Chấm công**, chọn **Vào ca** hoặc **Ra ca**, nhập công trình và chụp nhóm sau khi mọi người đồng ý. Cho phép camera và vị trí. Hệ thống lưu ảnh, người gửi, GPS kèm sai số và giờ máy chủ nhận ảnh. Giờ hiển thị theo Việt Nam. Vị trí do thiết bị cung cấp, quản trị cần đối chiếu với ảnh khi duyệt.
@@ -30,7 +37,7 @@ Khi nâng cấp PostgreSQL với tài khoản chạy ứng dụng chỉ có quy�
 - Hỗ trợ bảng lặp của mẫu VRV/VRF, nghiệm thu, nhật ký hiện trường, kiểm tra chất lượng và phiếu nhập kho. Mẫu Excel có bố cục hoặc công thức riêng có thể cần thêm dòng trống trong mẫu gốc. Word và PDF vẫn điền theo vị trí.
 - Trên điện thoại, chọn **Từng dòng** để xem số đo, chạm một thẻ để xem đủ các cột. Chọn **Bảng Excel** để xem toàn trang. Quản trị viên xem lại từng ảnh và kết quả tại **Nhật ký tải lên**. AI có thể đọc sai chữ hoặc số đo, hãy đối chiếu trước khi chốt.
 
-[**Cài bản 3.4 cho điện thoại**](https://github.com/BuiVanDat2208/datimt/releases/tag/v3.4.0) · Cập nhật APK trên Android để chấm công bằng GPS.
+[**Cài bản 3.5 cho điện thoại**](https://github.com/BuiVanDat2208/datimt/releases/tag/v3.5.0) · Cập nhật APK trên Android để chấm công bằng GPS.
 
 ## Cập nhật 3.1
 
@@ -42,7 +49,7 @@ Khi nâng cấp PostgreSQL với tài khoản chạy ứng dụng chỉ có quy�
 
 | Thiết bị | Cách mở |
 | --- | --- |
-| Máy tính | Mở [DatIMT](https://datimt-scan-v2.onrender.com/) và đăng nhập bằng tài khoản nhóm. |
+| Máy tính | Mở [IMT Management](https://datimt-scan-v2.onrender.com/) và đăng nhập bằng tài khoản nhóm. |
 | Android | Mở bằng Chrome rồi thêm vào màn hình chính, hoặc dùng bản APK do người quản lý cung cấp. |
 | iPhone và iPad | Mở bằng Safari, chọn **Chia sẻ → Thêm vào MH chính → Thêm**. |
 
@@ -154,6 +161,24 @@ PYTHONPATH=backend python -m pytest -q backend/tests
 
 Chỉ chạy thử PostgreSQL trên cơ sở dữ liệu thử nghiệm trống và riêng biệt. Không trỏ bộ kiểm thử vào dữ liệu đang dùng.
 
+### Kiểm thử kết nối và tải
+
+Chạy trên Linux hoặc macOS với môi trường Python đã cài các gói của dự án. Dùng thư mục gốc của kho mã. Tập lệnh khởi động Uvicorn nội bộ, không gửi ảnh đến Gemini. Không chạy với cơ sở dữ liệu thật.
+
+```bash
+unset DATABASE_URL REQUIRE_POSTGRES RENDER GEMINI_API_KEY
+(cd web && npm run build)
+python -m pip install playwright
+python -m playwright install chromium
+PYTHONPATH=backend python backend/tests/browser_local.py
+PYTHONPATH=backend python backend/tests/load_local.py
+```
+
+- `browser_local.py` kiểm tra các kích thước màn hình, ngắt mạng, khôi phục kết nối, lưu lỗi không gửi trùng, đăng xuất và nội dung bộ nhớ đệm công khai.
+- `load_local.py` tạo 100 tài khoản thử, kiểm tra mở trang, đăng nhập, cùng nhập 100 ô, tranh chấp cùng ô và đối chiếu dữ liệu đã lưu. Khi 100 người cùng sửa một ô trống với 100 giá trị khác nhau, kết quả đúng là một lượt lưu và 99 phản hồi 409. Mặc định dùng SQLite tạm. Khi cần PostgreSQL, cung cấp một cơ sở dữ liệu thử trống trên 127.0.0.1 qua `DATABASE_URL` và đặt `TEST_EMPTY_DATABASE=yes`. Xóa cơ sở dữ liệu thử sau khi dùng.
+- Giao diện và nhận diện thương hiệu nằm trong `web/src/identity.css` và `web/src/shared.tsx`. Xử lý kết nối nằm trong `web/src/connection.ts`, danh sách tệp công khai ở `web/build-shell.mjs`. Máy chủ tách truy vấn thư mục trong `backend/app/workspace.py` và giới hạn tác vụ nặng trong `backend/app/capacity.py`.
+- Mã gói, tên dự án Xcode, tên cầu nối và cookie cũ vẫn giữ nguyên để cập nhật ứng dụng tương thích với phiên bản đã cài.
+
 ### Triển khai bằng Render và Neon
 
 1. Dùng PostgreSQL riêng cho từng nhóm. Sao lưu trước khi cập nhật hệ thống có dữ liệu. Với tài khoản ứng dụng giới hạn quyền, quản trị cơ sở dữ liệu cần chạy đầy đủ phần `DDL` trong [db.py](backend/app/db.py) và cấp quyền sử dụng schema, đọc và ghi các bảng cần thiết.
@@ -173,10 +198,10 @@ Cần JDK 21, Android SDK Platform 35, Build Tools 35.0.0, Python 3 và Bash. Đ
 bash Mobile/Android/build.sh
 ```
 
-Tập lệnh tạo `Mobile/Android/DatIMT_3.4.apk` và kiểm tra chữ ký. Dùng cùng khóa ký khi phát hành bản cập nhật cho người đã cài APK.
+Tập lệnh tạo `Mobile/Android/IMT_Management_3.5.apk` và kiểm tra chữ ký. Dùng cùng khóa ký khi phát hành bản cập nhật cho người đã cài APK.
 
 ### iPhone và iPad từ iOS 16
 
-Mở [DatIMT.xcodeproj](Mobile/iOS/DatIMT.xcodeproj/) bằng Xcode trên macOS. Chọn **Signing & Capabilities → Team**, đặt Bundle Identifier phù hợp rồi chạy trên thiết bị. Cần ký với tài khoản Apple phù hợp để phân phối. Kho này cung cấp mã nguồn iOS, chưa có bản IPA hoặc TestFlight.
+Mở [DatIMT.xcodeproj](Mobile/iOS/DatIMT.xcodeproj/) bằng Xcode trên macOS. Chọn **Signing & Capabilities → Team**, đặt Bundle Identifier phù hợp rồi chạy trên thiết bị. Cần ký với tài khoản Apple phù hợp để phân phối. [Trang phát hành](https://github.com/BuiVanDat2208/datimt/releases/tag/v3.5.0) có mã nguồn và IPA chưa ký.
 
 Trước khi triển khai rộng, thử chụp ảnh, xoay ảnh, lưu tệp và chia sẻ trên thiết bị thật của nhóm.

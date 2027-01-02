@@ -1,1 +1,1 @@
-"""DatIMT team document service."""
+"""IMT Management team document service."""
