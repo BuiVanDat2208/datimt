@@ -64,7 +64,7 @@ function Workbook({
         </thead>
         <tbody>
           {Array.from({ length: s.rows }, (_, j) => (
-            <tr key={j}>
+            <tr key={j} data-line={j + 1}>
               <th>{j + 1}</th>
               {Array.from({ length: s.cols }, (_, i) => {
                 const k = col(i) + (j + 1);
@@ -315,7 +315,7 @@ function Timeline({ path, close }: { path: string; close: () => void }) {
     </Modal>
   );
 }
-type Cell = { key: string; value: string; initial: string };
+type Cell = { rows: number; key: string; value: string; initial: string };
 export default function Editor({
   id,
   home,
@@ -333,6 +333,25 @@ export default function Editor({
     [offline, warn] = useState(""),
     [info, notify] = useState("");
   const { err, busy, run, setErr } = useJob();
+  const [cards, view] = useState(
+    () => window.matchMedia("(max-width: 780px)").matches,
+  );
+  const [target, focus] = useState(0),
+    [rowEdit, rowOpen] = useState<{
+      n: number;
+      base: Record<string, string>;
+      rows: number;
+    } | null>(null);
+  function reveal(n: number) {
+    focus(n);
+    setTimeout(
+      () =>
+        document
+          .querySelector('[data-line="' + n + '"]')
+          ?.scrollIntoView({ behavior: "smooth", block: "center" }),
+      180,
+    );
+  }
   const last = useRef(0),
     seq = useRef(0);
   async function load(poll = false) {
@@ -398,7 +417,12 @@ export default function Editor({
     xlsx = ext(doc.filename) === "xlsx";
   function open(k: string) {
     setErr("");
-    edit({ key: k, initial: fields[k] || "", value: fields[k] || "" });
+    edit({
+      rows: s.rows,
+      key: k,
+      initial: fields[k] || "",
+      value: fields[k] || "",
+    });
   }
   function close() {
     show("");
@@ -415,6 +439,7 @@ export default function Editor({
         path,
         {
           sheet: index,
+          rows: rowEdit?.rows ?? cell?.rows ?? s.rows,
           event,
           values,
           before:
@@ -425,14 +450,20 @@ export default function Editor({
         "PATCH",
       );
       notify(
-        receipt.saved === 0
-          ? "Không có giá trị thay đổi"
-          : "Đã lưu " +
+        receipt.destination
+          ? "Đã nối dòng " +
+              receipt.destination.join(" – ") +
+              " · Bản " +
+              receipt.rev
+          : receipt.saved === 0
+            ? "Không có giá trị thay đổi"
+            : "Đã lưu " +
               (receipt.saved ?? Object.keys(values).length) +
               " ô · Bản " +
               receipt.rev,
       );
       await load();
+      if (receipt.destination) reveal(receipt.destination[1]);
     } catch (e: any) {
       if (e.status === 409) {
         await load();
@@ -448,6 +479,26 @@ export default function Editor({
       }
       throw e;
     }
+  }
+  const vrv = !!s.table && s.fixed.A1?.includes("VRV/VRF");
+  const table = s.table;
+  const lineKeys = (n: number) => (table?.columns || []).map((c) => c + n);
+  function editRow(n: number) {
+    setErr("");
+    rowOpen({ n, base: { ...fields }, rows: s.rows });
+  }
+  function addRow() {
+    if (!table || !doc) return;
+    run(async () => {
+      const res = await api(path + "/row", { sheet: index, rev: doc.rev });
+      await load();
+      setErr("");
+      rowOpen({
+        n: res.row,
+        base: { ...fields },
+        rows: s.rows + Number(res.row > table.end),
+      });
+    });
   }
   const changed = cell && (fields[cell.key] || "") !== cell.initial;
   return (
@@ -512,7 +563,10 @@ export default function Editor({
             <select
               aria-label="Trang"
               value={index}
-              onChange={(e) => tab(+e.target.value)}
+              onChange={(e) => {
+                focus(0);
+                tab(+e.target.value);
+              }}
             >
               {doc.layout.map((l, i) => (
                 <option key={i} value={i}>
@@ -550,45 +604,221 @@ export default function Editor({
             )}
           </div>
         </div>
-        {canWrite && (
-          <div className="strip">
-            <Pencil size={14} />
-            {!s.fields.length
-              ? "Hãy để người tạo hoặc quản trị viên đặt ô trên PDF trước khi đọc."
-              : "Chạm vào ô cần nhập hoặc sửa. Mỗi lần lưu sẽ cập nhật cho cả nhóm."}
+        {table && (
+          <div className="tablebar">
+            <div className="switch32">
+              <button className={cards ? "on" : ""} onClick={() => view(true)}>
+                Từng dòng
+              </button>
+              <button
+                className={!cards ? "on" : ""}
+                onClick={() => view(false)}
+              >
+                Bảng Excel
+              </button>
+            </div>
+            {canWrite && (
+              <button className="soft32" disabled={busy} onClick={addRow}>
+                <Plus />
+                Thêm dòng
+              </button>
+            )}
           </div>
         )}
-        {xlsx ? (
-          <Workbook s={s} fields={fields} edit={open} disabled={!canWrite} />
-        ) : (
-          <div className={pdf ? "split pad" : "pad"}>
-            {pdf && (
-              <div className="pdf">
-                <img src={"/api/" + path + "/page/" + index} alt="Trang PDF" />
-                {s.fields.map((k) => (
-                  <button
-                    key={k}
-                    title={s.hints[k]}
-                    style={pos(s.boxes[k])}
-                    disabled={!canWrite}
-                    onClick={() => open(k)}
-                  >
-                    {fields[k] || s.hints[k]}
-                  </button>
-                ))}
+        {table && cards ? (
+          <div className="lines32">
+            <div className="apart">
+              <b>
+                {vrv ? "Thiết bị" : "Dữ liệu"} · {table.next - table.start} dòng
+              </b>
+              <small>Tiếp theo · dòng {table.next}</small>
+            </div>
+            {table.next === table.start && (
+              <div className="empty">
+                <ScanLine />
+                <b>Chưa có dữ liệu theo dòng</b>
+                <small>Nhập trực tiếp hoặc chụp ảnh để bắt đầu.</small>
               </div>
             )}
-            <div className={"fieldlist " + (pdf ? "" : "word")}>
-              {s.fields.map((k) => (
-                <button key={k} disabled={!canWrite} onClick={() => open(k)}>
-                  <small>{s.hints[k] || k}</small>
-                  <b>{fields[k] || "Chưa điền"}</b>
+            {Array.from({ length: table.next - table.start }, (_, i) => {
+              const n = table.start + i;
+              const pairs = vrv
+                ? [
+                    ["G", "Trước · °C"],
+                    ["J", "Sau · °C"],
+                    ["K", "Gió · m/s"],
+                    ["L", "Dòng · A"],
+                  ]
+                : table.columns
+                    .slice(0, 6)
+                    .map((c) => [c, s.fixed[c + (table.start - 1)] || c]);
+              return (
+                <button
+                  key={n}
+                  data-line={n}
+                  className={"line32 " + (n === target ? "recent" : "")}
+                  onClick={() => editRow(n)}
+                >
+                  <div className="apart">
+                    <b>
+                      {vrv
+                        ? fields["D" + n] || "Thiết bị " + (i + 1)
+                        : "Dòng " + n}
+                    </b>
+                    <span>
+                      {n === target ? "Vừa lưu · " : ""}
+                      {vrv ? "Dòng " + n : "Chi tiết"}{" "}
+                      <ChevronRight size={15} />
+                    </span>
+                  </div>
+                  {vrv && (
+                    <small>
+                      Tầng {fields["B" + n] || "—"} ·{" "}
+                      {fields["C" + n] || "Chưa có vị trí"} ·{" "}
+                      {fields["F" + n] || "Chưa có kiểu máy"}
+                    </small>
+                  )}
+                  <div className={vrv ? "meters" : "pairs32"}>
+                    {pairs.map(([c, label]) => (
+                      <div key={c}>
+                        <small>{label}</small>
+                        <strong>{fields[c + n] || "—"}</strong>
+                      </div>
+                    ))}
+                  </div>
                 </button>
-              ))}
-            </div>
+              );
+            })}
+            <button className="plain" onClick={() => view(false)}>
+              Xem tiêu đề, ghi chú và toàn bộ ô trong bảng
+            </button>
           </div>
+        ) : (
+          <>
+            {canWrite && (
+              <div className="strip">
+                <Pencil size={14} />
+                {!s.fields.length
+                  ? "Hãy để người tạo hoặc quản trị viên đặt ô trên PDF trước khi đọc."
+                  : "Chạm vào ô cần nhập hoặc sửa. Mỗi lần lưu sẽ cập nhật cho cả nhóm."}
+              </div>
+            )}
+            {xlsx ? (
+              <Workbook
+                s={s}
+                fields={fields}
+                edit={open}
+                disabled={!canWrite}
+              />
+            ) : (
+              <div className={pdf ? "split pad" : "pad"}>
+                {pdf && (
+                  <div className="pdf">
+                    <img
+                      src={"/api/" + path + "/page/" + index}
+                      alt="Trang PDF"
+                    />
+                    {s.fields.map((k) => (
+                      <button
+                        key={k}
+                        title={s.hints[k]}
+                        style={pos(s.boxes[k])}
+                        disabled={!canWrite}
+                        onClick={() => open(k)}
+                      >
+                        {fields[k] || s.hints[k]}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                <div className={"fieldlist " + (pdf ? "" : "word")}>
+                  {s.fields.map((k) => (
+                    <button
+                      key={k}
+                      disabled={!canWrite}
+                      onClick={() => open(k)}
+                    >
+                      <small>{s.hints[k] || k}</small>
+                      <b>{fields[k] || "Chưa điền"}</b>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+          </>
         )}
       </section>
+      {rowEdit && table && (
+        <Modal
+          title={"Dòng " + rowEdit.n}
+          close={() => {
+            rowOpen(null);
+            setErr("");
+          }}
+        >
+          <form
+            className="stack"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const data = new FormData(e.currentTarget);
+              const pairs = lineKeys(rowEdit.n)
+                .map((k) => [k, String(data.get(k) || "").trim()])
+                .filter(([k, v]) => v !== (rowEdit.base[k] || ""));
+              if (!pairs.length) {
+                setErr("Hãy nhập dữ liệu cần lưu.");
+                return;
+              }
+              run(async () => {
+                await save(
+                  Object.fromEntries(pairs),
+                  Object.fromEntries(
+                    pairs.map(([k]) => [k, rowEdit.base[k] || ""]),
+                  ),
+                );
+                rowOpen(null);
+                reveal(rowEdit.n);
+              });
+            }}
+          >
+            <div className="entry32">
+              {lineKeys(rowEdit.n).map((k) => {
+                const c = k.replace(/\d+$/, ""),
+                  title = vrv
+                    ? c === "G"
+                      ? "Nhiệt độ trước (°C)"
+                      : c === "J"
+                        ? "Nhiệt độ sau (°C)"
+                        : s.fixed[c + "6"]
+                    : s.fixed[c + (table.start - 1)];
+                return (
+                  <label key={k}>
+                    {title || c}
+                    <input
+                      name={k}
+                      maxLength={2000}
+                      readOnly={!canWrite}
+                      defaultValue={
+                        rowEdit.base[k] ??
+                        (c === "A" && table.numbered
+                          ? String(rowEdit.n - table.start + 1)
+                          : "")
+                      }
+                      placeholder={k}
+                    />
+                  </label>
+                );
+              })}
+            </div>
+            <Warn text={err} />
+            {canWrite && (
+              <button className="primary stick32" disabled={busy}>
+                <Save />
+                Lưu dòng
+              </button>
+            )}
+          </form>
+        </Modal>
+      )}
       {info && (
         <div className="notice">
           <Check size={17} />

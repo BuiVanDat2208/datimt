@@ -1,4 +1,4 @@
-# DatIMT 3.1 · Sổ biên bản dùng chung
+# DatIMT 3.2 · Sổ biên bản dùng chung
 
 [**Mở ứng dụng**](https://datimt-scan-v2.onrender.com/) · [Web](web/) · [Máy chủ](backend/app/) · [Android](Mobile/Android/) · [iOS](Mobile/iOS/) · [Mẫu Excel](backend/templates/)
 
@@ -6,12 +6,21 @@ DatIMT giúp đội kỹ thuật chụp ghi chép viết tay, đối chiếu s�
 
 > **Đang tìm mã nguồn trên GitHub?** Chọn nhánh [`datimt-scan-v2`](https://github.com/BuiVanDat2208/datimt/tree/datimt-scan-v2). Tên nhánh được giữ từ phiên bản trước để dịch vụ Render tiếp tục dùng đúng nguồn.
 
+## Nối dòng và đọc nhiều ảnh
+
+- Mở biên bản Excel và chọn **Chụp / đọc AI → Nối tiếp → Chọn nhiều ảnh**. Chọn tối đa 10 tệp mỗi đợt. Bạn có thể chụp lần lượt, bỏ hoặc đổi thứ tự ảnh trước khi đọc. Mỗi ảnh được kiểm tra chiều chữ riêng.
+- Bấm **Đọc bằng Gemini** một lần cho cả đợt. Ứng dụng xử lý lần lượt và tính hạn mức theo từng lượt đọc. Mỗi ảnh ở chế độ đọc hai lần dùng hai lượt. So sánh với ảnh, sửa các ô cần thiết rồi xác nhận từng tệp theo thứ tự muốn ghi. Đợi thông báo đã lưu trước khi đóng. Dữ liệu chưa xác nhận sẽ mất nếu đóng đợt.
+- Các dòng mới nối sau dòng cuối có dữ liệu trên cùng trang. Khi hết dòng, ứng dụng mở rộng các bảng hỗ trợ trước phần nhận xét và chữ ký. Dùng **Thêm dòng** khi nhập tay. Chọn **Đối chiếu và sửa** để kiểm tra ảnh của một dòng cũ và tránh thêm bản trùng.
+- Hỗ trợ bảng lặp của mẫu VRV/VRF, nghiệm thu, nhật ký hiện trường, kiểm tra chất lượng và phiếu nhập kho. Mẫu Excel có bố cục hoặc công thức riêng có thể cần thêm dòng trống trong mẫu gốc. Word và PDF vẫn điền theo vị trí.
+- Trên điện thoại, chọn **Từng dòng** để xem số đo, chạm một thẻ để xem đủ các cột. Chọn **Bảng Excel** để xem toàn trang. Quản trị viên xem lại từng ảnh và kết quả tại **Nhật ký tải lên**. AI có thể đọc sai chữ hoặc số đo, hãy đối chiếu trước khi chốt.
+
+[**Cài bản 3.2 cho điện thoại**](https://github.com/BuiVanDat2208/datimt/releases/tag/v3.2.0) · Cập nhật APK trên Android để chọn nhiều ảnh trong một lần.
+
 ## Cập nhật 3.1
 
 - **Đối chiếu cả ô đã điền** cho phép quét lại biên bản cũ. App giữ nguyên ô cũ trừ khi bạn chọn thay thế. Nhóm kiểm tra các ô vàng trước khi xác nhận lưu. Với VRV, ứng dụng liệt kê thêm vị trí cần bổ sung ở dòng thiết bị nhận diện được.
 - Mở **Nhật ký tải lên**, chọn một lượt để so sánh ảnh, số AI đọc, giá trị đã xác nhận và giá trị hiện tại. Vào **Mở biên bản → Lịch sử** để xem các lần sửa tiếp theo.
 - Trước khi nâng cấp máy chủ PostgreSQL dùng tài khoản giới hạn quyền, tạo bảng `scan_reviews` theo [db.py](backend/app/db.py) và cấp quyền SELECT, INSERT, UPDATE. Docker đã cài Tesseract với ngôn ngữ eng. Khi chạy cục bộ, cài tesseract-ocr và tesseract-ocr-eng để bật tự xoay.
-- Bản điện thoại 3.0 tải giao diện 3.1 từ máy chủ khi mở lại. Không cần cài lại APK.
 
 ## Dùng trên máy tính và điện thoại
 
@@ -45,7 +54,7 @@ Người dùng bản trực tuyến không cần cài máy chủ hay nhập khó
 
 1. Mở đúng thư mục, chọn **Tạo biên bản**. Chọn mẫu có sẵn hoặc tải một mẫu trống lên, đặt tên rồi bấm **Tạo và mở biên bản**.
 2. Chọn trang cần điền. Với PDF phẳng, dùng **Đặt ô PDF** để đặt vùng nhập và kiểm tra tọa độ trước khi đọc.
-3. Chọn **Chụp / đọc AI → Chụp ảnh** hoặc **Chọn tệp**. Giữ đủ tiêu đề và cột, tránh bóng đổ. Ứng dụng gửi ảnh tới máy chủ để tự xoay theo chiều chữ. Kiểm tra lại và bấm **Xoay ảnh** nếu cần.
+3. Chọn **Chụp / đọc AI → Chụp ảnh** hoặc **Chọn nhiều ảnh**. Giữ đủ tiêu đề và cột, tránh bóng đổ. Ứng dụng gửi ảnh tới máy chủ để tự xoay theo chiều chữ. Kiểm tra lại và bấm **Xoay ảnh** nếu cần.
 4. Bấm **Đọc bằng Gemini**. Đối chiếu từng đề xuất với ảnh, đặc biệt là dấu phẩy thập phân, mã thiết bị và ô đánh dấu. Sửa giá trị nếu cần rồi chọn **Xác nhận điền**. Các ô bỏ chọn sẽ không được ghi.
 5. Kiểm tra lần cuối, **Chốt** để khóa nhập và **Xuất tệp**. Chọn chia sẻ qua ứng dụng nếu thiết bị hỗ trợ, hoặc tải về rồi mở bằng Excel, gửi qua Zalo hay Gmail.
 
@@ -148,7 +157,7 @@ Cần JDK 21, Android SDK Platform 35, Build Tools 35.0.0, Python 3 và Bash. Đ
 bash Mobile/Android/build.sh
 ```
 
-Tập lệnh tạo `Mobile/Android/DatIMT_3.0.apk` và kiểm tra chữ ký. Dùng cùng khóa ký khi phát hành bản cập nhật cho người đã cài APK.
+Tập lệnh tạo `Mobile/Android/DatIMT_3.2.apk` và kiểm tra chữ ký. Dùng cùng khóa ký khi phát hành bản cập nhật cho người đã cài APK.
 
 ### iPhone và iPad từ iOS 16
 

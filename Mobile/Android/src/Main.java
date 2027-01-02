@@ -20,7 +20,7 @@ public final class Main extends Activity {
     WebView web;
     ValueCallback<Uri[]> pending;
     File camera, saving;
-    boolean exporting;
+    boolean exporting, multiple;
     boolean trusted(Uri u){
         return u!=null && "https".equals(u.getScheme()) && HOST.equals(u.getEncodedAuthority());
     }
@@ -58,6 +58,7 @@ public final class Main extends Activity {
         web.setWebChromeClient(new WebChromeClient(){
             public boolean onShowFileChooser(WebView v,ValueCallback<Uri[]> cb,FileChooserParams params){
                 if(pending!=null || !trusted(Uri.parse(v.getUrl()))) return false;
+                multiple=params.getMode()==FileChooserParams.MODE_OPEN_MULTIPLE;
                 pending=cb;
                 try{
                     Intent req;
@@ -67,7 +68,7 @@ public final class Main extends Activity {
                         req=new Intent(MediaStore.ACTION_IMAGE_CAPTURE).putExtra(MediaStore.EXTRA_OUTPUT,uri).addFlags(GRANTS);
                         req.setClipData(ClipData.newRawUri("DatIMT",uri));
                     }else{
-                        req=new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
+                        req=new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*").putExtra(Intent.EXTRA_ALLOW_MULTIPLE,multiple);
                     }
                     startActivityForResult(req,OPEN);
                 }catch(Exception ex){
@@ -152,7 +153,15 @@ public final class Main extends Activity {
                 camera=null;
             }
             ValueCallback<Uri[]> cb=pending;pending=null;
-            cb.onReceiveValue(u==null?null:new Uri[]{u});
+            if(multiple && result==RESULT_OK && data!=null && data.getClipData()!=null){
+                ClipData clips=data.getClipData();
+                java.util.ArrayList<Uri> files=new java.util.ArrayList<>();
+                for(int i=0;i<clips.getItemCount();i++){
+                    Uri item=clips.getItemAt(i).getUri();
+                    if(item!=null && "content".equals(item.getScheme()) && !Files.AUTH.equals(item.getAuthority()))files.add(item);
+                }
+                cb.onReceiveValue(files.isEmpty()?null:files.toArray(new Uri[0]));
+            }else cb.onReceiveValue(u==null?null:new Uri[]{u});
         }
         if(request==SAVE && saving!=null){
             File src=saving;saving=null;

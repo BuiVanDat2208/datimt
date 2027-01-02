@@ -18,6 +18,13 @@ export type Person = {
   permission: string;
 };
 export type Sheet = {
+  table?: {
+    start: number;
+    end: number;
+    next: number;
+    columns: string[];
+    numbered: boolean;
+  };
   name: string;
   path: string;
   rows: number;
@@ -126,7 +133,7 @@ export function Busy({ text = "Đang tải…" }: { text?: string }) {
 export function Brand() {
   return (
     <div className="brand">
-      <img src="/icon.svg" width="38" height="38" />
+      <img src="/icon-192.png?v=32" width="38" height="38" />
       Dat<span>IMT</span>
     </div>
   );
@@ -244,6 +251,23 @@ export function describe(s: Sheet, k: string) {
   const a = /^([A-Z]+)(\d+)$/.exec(k);
   if (!a) return k;
   const n = Number(a[2]);
+  if (
+    s.table &&
+    n >= s.table.start &&
+    n <= s.table.end &&
+    s.fixed.A1?.includes("VRV/VRF")
+  ) {
+    const c = a[1];
+    return (
+      ((c === "G"
+        ? "Nhiệt độ trước (°C)"
+        : c === "J"
+          ? "Nhiệt độ sau (°C)"
+          : s.fixed[c + "6"]) || k) +
+      " · dòng " +
+      n
+    );
+  }
   for (let i = 1; i <= s.cols; i++) {
     const v = s.fixed[col(i - 1) + n];
     if (col(i - 1) === a[1]) break;

@@ -168,7 +168,8 @@ def suggest(sheet, current, raw, name, angle, instruction, verify=False):
     )
     if vrv:
         instruction += " Bảng bảo trì: H và M đến S ghi đúng OK hoặc NG theo dấu tích, F ghi kiểu máy. Không dùng chữ ngày giờ đóng trên ảnh làm mã thiết bị. Đọc kỹ số thập phân từng hàng. Không đọc tên hay chữ ký trong vùng xác nhận."
-        current = {**current, **{k: "" for k in ["A14", "J14", "N14", "R14"]}}
+        footer = 14 + sheet.get("growth", {}).get("n", 0)
+        current = {**current, **{f"{c}{footer}": "" for c in "AJNR"}}
         instruction += """ Đọc từng dòng có THIẾT BỊ thật, giữ thứ tự STT 1 đến 5 tương ứng hàng Excel 8 đến 12.
 B=tầng (không nhầm với số thứ tự), C=vị trí, D=mã thiết bị gồm cả 2 dòng, E=model nếu có, F=kiểu máy,
 G=nhiệt độ trước, H=tình trạng trước, I=khác, J=nhiệt độ sau, K=tốc độ gió, L=dòng điện.

@@ -13,7 +13,7 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import Field
 
-from . import auth, forms, orient, pdf_forms, vision
+from . import auth, continuation, forms, orient, pdf_forms, vision
 from .auth import Model, admin, current, db_for, error, uid
 from .db import Database
 
@@ -173,7 +173,7 @@ def owner(d):
 
 @app.get("/api/health")
 def health():
-    return {"status": "ok", "version": "3.1"}
+    return {"status": "ok", "version": "3.2"}
 
 
 @app.get("/api/templates")
@@ -414,12 +414,38 @@ def detail(did: str, since: int = 0, u=Depends(current), db=Depends(db_for)):
         d["editor_name"] = t.one("SELECT name FROM people WHERE id=?", (d["editor"],))[
             "name"
         ]
-        for sheet in d["layout"]:
+        for i, sheet in enumerate(d["layout"]):
+            sheet["table"] = continuation.table(sheet, d["entries"].get(str(i), {}))
             sheet.pop("context", None)
         return d
 
 
+class AddRow(Model):
+    sheet: int
+    rev: int
+
+
+@app.post("/api/docs/{did}/row")
+def add_row(did: str, body: AddRow, u=Depends(current), db=Depends(db_for)):
+    with db.tx(True) as t:
+        d = entry(t, did, u, True, True, original=True)
+        if d["rev"] != body.rev:
+            error(409, "Biên bản vừa thay đổi. Hãy tải lại trước khi thêm dòng.")
+        s = page(d, body.sheet)
+        area = continuation.table(s, d["entries"].get(str(body.sheet), {}))
+        if not area:
+            error(422, "Không tìm thấy bảng để thêm dòng.")
+        if area["next"] <= area["end"]:
+            return {"row": area["next"], "rev": d["rev"]}
+        continuation.extend(d, body.sheet, area, 1)
+        return {
+            **save(t, d, u, "Thêm dòng", {"sheet": body.sheet, "row": area["next"]}),
+            "row": area["next"],
+        }
+
+
 class Patch(Model):
+    rows: int | None = None
     sheet: int
     values: dict[str, str] = Field(min_length=1, max_length=800)
     before: dict[str, str]
@@ -430,8 +456,11 @@ class Patch(Model):
 @app.patch("/api/docs/{did}")
 def edit(did: str, body: Patch, u=Depends(current), db=Depends(db_for)):
     with db.tx(True) as t:
-        d = entry(t, did, u, True, True)
+        d = entry(t, did, u, True, True, original=bool(body.event))
         s = page(d, body.sheet)
+        destination = None
+        if not body.event and body.rows is not None and body.rows != s.get("rows"):
+            error(409, "Bảng vừa thêm dòng. Hãy mở lại ô cần nhập.")
         old = d["entries"].setdefault(str(body.sheet), {})
         keys = set(body.values)
         if keys - set(s["fields"]) or keys != set(body.before):
@@ -452,6 +481,18 @@ def edit(did: str, body: Patch, u=Depends(current), db=Depends(db_for)):
                 body.before[k] != proposal["before"].get(k, "") for k in keys
             ):
                 error(422, "Dữ liệu không khớp lượt đọc.")
+            if proposal.get("append"):
+                body.values = continuation.append(d, body.sheet, body.values, proposal)
+                destination = proposal["destination"]
+                old = d["entries"][str(body.sheet)]
+                body.before = {k: "" for k in body.values}
+                keys = set(body.values)
+                t.run(
+                    "UPDATE scan_reviews SET proposal=? WHERE event=?",
+                    (dumps(proposal), body.event),
+                )
+            elif proposal.get("rows", s.get("rows")) != s.get("rows"):
+                error(409, "Bảng đã thay đổi kích thước. Đọc lại ảnh để đối chiếu.")
         conflicts = [
             k for k in keys if old.get(k, "") not in (body.before[k], body.values[k])
         ]
@@ -484,13 +525,18 @@ def edit(did: str, body: Patch, u=Depends(current), db=Depends(db_for)):
             )
         if not delta:
             return {"rev": d["rev"], "saved": 0}
-        return save(
+        receipt = save(
             t,
             d,
             u,
-            "Duyệt kết quả AI" if body.source == "ai" else "Sửa dữ liệu",
+            "Nối dòng từ ảnh"
+            if destination
+            else "Duyệt kết quả AI"
+            if body.source == "ai"
+            else "Sửa dữ liệu",
             {"sheet": body.sheet, "cells": delta, "event": body.event},
         )
+        return {**receipt, "destination": destination}
 
 
 @app.get("/api/docs/{did}/history")
@@ -649,14 +695,29 @@ def scan(
     verify: bool = Form(False),
     camera: bool = Form(False),
     compare: bool = Form(False),
+    append: bool = Form(False),
     instruction: str = Form("", max_length=400),
     file: UploadFile = File(...),
     u=Depends(current),
     db=Depends(db_for),
 ):
     with db.tx() as t:
-        d = entry(t, did, u, True)
+        d = entry(t, did, u, True, original=append)
     s = page(d, sheet)
+    area = None
+    if append:
+        if s.get("growth"):
+            s = forms.inspect_form(d["original"], d["filename"])[sheet]
+        area = continuation.table(s, {})
+        if not area:
+            error(422, "Mẫu này không hỗ trợ nối dòng.")
+        compare = True
+        instruction += (
+            " Đọc bảng từ dòng "
+            + str(area["start"])
+            + ". Giữ đúng thứ tự các bản ghi trong ảnh. Không tự cộng số dòng đã nhập. Bỏ qua các dòng không có dữ liệu."
+        )
+
     if angle not in (0, 90, 180, 270):
         error(422, "Góc xoay không hợp lệ.")
     quota(db, u)
@@ -708,6 +769,21 @@ def scan(
             )
         raise
     result["event"] = event
+    result["rows"] = s.get("rows")
+    if area:
+        result["append"] = True
+
+        def valid(k):
+            n = continuation.row(k)
+            return n <= area["end"] and not (
+                n >= area["start"] and area["numbered"] and re.fullmatch(r"A\d+", k)
+            )
+
+        result["cells"] = [x for x in result["cells"] if valid(x["key"])]
+        result["missing"] = [k for k in result.get("missing", []) if valid(k)]
+        previous = {
+            k: v for k, v in previous.items() if continuation.row(k) < area["start"]
+        }
     result["before"] = {
         k: previous[k]
         for k in previous
@@ -743,6 +819,8 @@ def download(did: str, original: bool = False, u=Depends(current), db=Depends(db
     content = d["original"]
     if not original:
         fn = pdf_forms.render_pdf if ext == "pdf" else forms.render
+        if ext == "xlsx":
+            content = continuation.expanded(content, d["layout"])
         content = fn(content, d["layout"], d["entries"])
     return Response(
         content,

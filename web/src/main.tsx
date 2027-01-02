@@ -45,6 +45,7 @@ import {
 import Editor from "./Editor";
 import "./style.css";
 import "./work.css";
+import "./imt.css";
 
 type Session = { user: Person | null; setup: boolean; ai: boolean };
 const token = new URLSearchParams(location.hash.slice(1)).get("activate") || "";
@@ -1083,6 +1084,8 @@ if ("serviceWorker" in navigator)
 
 type Snapshot = {
   proposal: {
+    append?: boolean;
+    destination?: number[];
     cells?: {
       key: string;
       value: string;
@@ -1118,7 +1121,7 @@ function Audit({
     new Set([
       ...proposed.keys(),
       ...(data?.proposal?.missing || []),
-      ...Object.keys(data?.current || {}),
+      ...(data?.proposal?.append ? [] : Object.keys(data?.current || {})),
       ...Object.keys(data?.applied || {}),
     ]),
   ).sort(
