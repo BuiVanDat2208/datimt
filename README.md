@@ -1,10 +1,33 @@
-# IMT Management 3.6 · Sổ biên bản dùng chung
+# IMT Management 3.7 · Sổ biên bản dùng chung
 
 [**Mở ứng dụng**](https://datimt-scan-v2.onrender.com/) · [Web](web/) · [Máy chủ](backend/app/) · [Android](Mobile/Android/) · [iOS](Mobile/iOS/) · [Mẫu Excel](backend/templates/)
 
 IMT Management giúp đội kỹ thuật chụp ghi chép viết tay, đối chiếu số liệu do Gemini đọc và điền vào mẫu Excel, Word hoặc PDF. Mỗi công trình có thể có một thư mục riêng với nhiều biên bản. Nhóm dùng chung một cơ sở dữ liệu và cần kết nối Internet khi làm việc trên bản trực tuyến.
 
 > **Đang tìm mã nguồn trên GitHub?** Chọn nhánh [`datimt-scan-v2`](https://github.com/BuiVanDat2208/datimt/tree/datimt-scan-v2). Tên nhánh được giữ từ phiên bản trước để dịch vụ Render tiếp tục dùng đúng nguồn.
+
+## IMT Management 3.7
+
+
+- **Thành viên** cho phép quản trị viên tạo tài khoản quản lý hoặc đổi quyền tài khoản đang có. Đổi quyền sẽ đăng xuất tài khoản đó.
+- **Biên bản** dùng thư mục chung làm dự án. Quản trị viên hoặc quản lý tạo thư mục và phân công từng nhân viên. **Chỉ xem** dành cho biên bản. **Tạo và sửa** cho phép làm biên bản, chấm công nhóm và gửi phiếu tài chính. Trong **Chấm công**, chọn đúng dự án rồi xác nhận tên công trình. Phiếu cũ không gắn dự án vẫn xem được.
+- **Kho → Nhập kho** để tạo mặt hàng. Dùng mã riêng cho từng máy cần theo dõi. Khi mượn, chọn số lượng, hạn trả, mục đích và chụp ảnh. Mở phiếu mượn để chụp ảnh trả đủ. Đồ chỉ nhập lại sau khi một quản lý khác hoặc quản trị viên xác nhận. Khi bị từ chối, phiếu quay lại trạng thái đang mượn.
+- **Thu chi → Lập phiếu** để đề nghị tạm ứng hoặc nộp ảnh hóa đơn, chứng từ kèm từng dòng và đơn giá bằng đồng. Một phiếu cho mỗi hóa đơn. Tạm ứng chỉ duyệt sau khi giao tiền. Hệ thống ghi sổ, không chuyển khoản. Chỉ các phiếu chi đã duyệt được tính vào chi phí. Xem số ứng còn lại bằng tiền đã ứng trừ chi và hoàn ứng, với giả định các khoản chi đều sử dụng tiền ứng. Số âm thể hiện phần chi vượt ứng. Khoản thu được báo cáo riêng.
+- Nhân viên chỉ thấy phiếu của mình trong dự án được giao. Quản lý thấy các dự án chung, báo cáo, sổ kho và ca đã gửi. Người lập không được duyệt phiếu tài chính hoặc xác nhận đồ mình trả. Quản trị viên giữ quyền quản lý tài khoản và nhật ký tải biên bản.
+
+### Cài đặt và nhắc hạn
+
+- [Web IMT Management](https://datimt-scan-v2.onrender.com/) hiển thị nhắc quá hạn trong ứng dụng. Mở phiếu đang mượn và nhập tệp lịch .ics để nhận lời nhắc từ ứng dụng lịch. Nếu trả sớm, cần xóa lịch đã nhập.
+- [Android 3.7 đã ký](https://github.com/BuiVanDat2208/datimt/releases/download/v3.7.0/IMT_Management_3.7.apk) cập nhật được từ APK 3.5 cùng chữ ký. SHA-256 `ae21d514e9a4c699f7be1d678988ce6a0d7806b652f8cfceb2f43f371df28bc8`.
+- [Bản iOS chưa ký](https://github.com/BuiVanDat2208/datimt/releases/tag/v3.7.0) cần ký bằng tài khoản Apple phù hợp trước khi cài. Có thể dùng web trên Safari ngay.
+- Bản cài 3.7 đặt lịch cục bộ trên điện thoại. Cho phép thông báo khi mượn hoặc mở phiếu và bấm **Bật nhắc trên máy**. Khi trả trên thiết bị khác, mở lại ứng dụng để đồng bộ. Đăng xuất xóa lịch trên thiết bị. Android nhắc lại theo ngày và có thể bị hệ điều hành trì hoãn. iOS lên lịch tối đa 60 thông báo gần nhất cho tối đa ba lần mỗi phiếu sau mỗi lần đồng bộ.
+
+### Triển khai an toàn
+
+- Khi dùng tài khoản PostgreSQL giới hạn, chạy các lệnh tạo bảng trong [ops_schema.py](backend/app/ops_schema.py) trước khi cập nhật. Tài khoản ứng dụng cần SELECT và INSERT đối với năm bảng mới, thêm DELETE cho `supervisors` và UPDATE cho `tickets`. Phiếu mượn được khóa theo mã vật dụng trong giao dịch để tránh cấp vượt tồn.
+- Tạo một khóa ngẫu nhiên 32 byte, lưu dạng 64 ký tự hex trong biến môi trường riêng `IMT_OPS_KEY_V1`. Ví dụ tạo cho môi trường thử bằng `openssl rand -hex 32`. Lưu bản dự phòng trong kho bí mật được phân quyền. Không đưa khóa vào Git, thiết bị người dùng hay nhật ký. Nếu mất khóa, dữ liệu đã mã hóa sẽ không đọc được. Đổi khóa cần quy trình chuyển đổi dữ liệu riêng.
+- Máy chủ dùng AES-256-GCM cho nội dung danh mục, số lượng, dòng tiền, ghi chú và ảnh mới của kho và thu chi. Mã liên kết, người lập và duyệt, loại, thời gian, trạng thái và hạn trả vẫn dùng cho truy vấn. Không mã hóa lại dữ liệu biên bản và chấm công cũ. Không ghi ảnh và dữ liệu riêng vào bộ nhớ đệm dùng chung.
+- Kiểm thử bằng `PYTHONPATH=backend python -m pytest -q backend/tests` với SQLite tạm hoặc PostgreSQL trống dành riêng cho thử nghiệm. Bộ thử bao gồm phân công, từ chối truy cập chéo, thu hồi quyền, chống cộng hai lần, ảnh riêng tư và tranh chấp mượn món cuối cùng. Không chạy thử tải trên cơ sở dữ liệu đang dùng.
 
 ## IMT Management 3.6
 
@@ -46,7 +69,7 @@ Khi nâng cấp PostgreSQL với tài khoản chạy ứng dụng chỉ có quy�
 - Hỗ trợ bảng lặp của mẫu VRV/VRF, nghiệm thu, nhật ký hiện trường, kiểm tra chất lượng và phiếu nhập kho. Mẫu Excel có bố cục hoặc công thức riêng có thể cần thêm dòng trống trong mẫu gốc. Word và PDF vẫn điền theo vị trí.
 - Trên điện thoại, chọn **Từng dòng** để xem số đo, chạm một thẻ để xem đủ các cột. Chọn **Bảng Excel** để xem toàn trang. Quản trị viên xem lại từng ảnh và kết quả tại **Nhật ký tải lên**. AI có thể đọc sai chữ hoặc số đo, hãy đối chiếu trước khi chốt.
 
-[**Cài bản 3.5 cho điện thoại**](https://github.com/BuiVanDat2208/datimt/releases/tag/v3.5.0) · Cập nhật APK trên Android để chấm công bằng GPS.
+[**Cài bản 3.7 cho điện thoại**](https://github.com/BuiVanDat2208/datimt/releases/tag/v3.7.0) · Cập nhật APK trên Android để chấm công bằng GPS.
 
 ## Cập nhật 3.1
 
@@ -207,10 +230,10 @@ Cần JDK 21, Android SDK Platform 35, Build Tools 35.0.0, Python 3 và Bash. Đ
 bash Mobile/Android/build.sh
 ```
 
-Tập lệnh tạo `Mobile/Android/IMT_Management_3.5.apk` và kiểm tra chữ ký. Dùng cùng khóa ký khi phát hành bản cập nhật cho người đã cài APK.
+Tập lệnh tạo `Mobile/Android/IMT_Management_3.7.apk` và kiểm tra chữ ký. Dùng cùng khóa ký khi phát hành bản cập nhật cho người đã cài APK.
 
 ### iPhone và iPad từ iOS 16
 
-Mở [DatIMT.xcodeproj](Mobile/iOS/DatIMT.xcodeproj/) bằng Xcode trên macOS. Chọn **Signing & Capabilities → Team**, đặt Bundle Identifier phù hợp rồi chạy trên thiết bị. Cần ký với tài khoản Apple phù hợp để phân phối. [Trang phát hành](https://github.com/BuiVanDat2208/datimt/releases/tag/v3.5.0) có mã nguồn và IPA chưa ký.
+Mở [DatIMT.xcodeproj](Mobile/iOS/DatIMT.xcodeproj/) bằng Xcode trên macOS. Chọn **Signing & Capabilities → Team**, đặt Bundle Identifier phù hợp rồi chạy trên thiết bị. Cần ký với tài khoản Apple phù hợp để phân phối. [Trang phát hành](https://github.com/BuiVanDat2208/datimt/releases/tag/v3.7.0) có mã nguồn và IPA chưa ký.
 
 Trước khi triển khai rộng, thử chụp ảnh, xoay ảnh, lưu tệp và chia sẻ trên thiết bị thật của nhóm.

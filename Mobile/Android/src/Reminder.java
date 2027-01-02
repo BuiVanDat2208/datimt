@@ -1,0 +1,80 @@
+package vn.datimt.records;
+
+import android.app.*;
+import android.content.*;
+import android.os.Build;
+import java.util.Map;
+import org.json.*;
+
+// Only opaque identifiers and deadlines are kept on the phone.
+public final class Reminder extends BroadcastReceiver {
+    private static final String CHANNEL="imt_returns";
+    private static final long DAY=86400000L;
+    static SharedPreferences prefs(Context c){
+        return c.getSharedPreferences(CHANNEL, Context.MODE_PRIVATE);
+    }
+    private static PendingIntent pending(Context c, String id){
+        Intent i=new Intent(c,Reminder.class).setAction(CHANNEL+"."+id).putExtra("id",id);
+        return PendingIntent.getBroadcast(c,0,i,PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
+    }
+    private static void plan(Context c, String id, long when){
+        AlarmManager a=c.getSystemService(AlarmManager.class);
+        a.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP,Math.max(System.currentTimeMillis()+3000,when),pending(c,id));
+    }
+    static void sync(Activity c,JSONObject body) throws JSONException {
+        JSONArray rows=body.getJSONArray("rows");
+        if(rows.length()>400) return;
+        SharedPreferences p=prefs(c);
+        NotificationManager notifications=c.getSystemService(NotificationManager.class);
+        notifications.createNotificationChannel(new NotificationChannel(CHANNEL,"Nhắc trả đồ",NotificationManager.IMPORTANCE_DEFAULT));
+        java.util.HashMap<String,Long> next=new java.util.HashMap<>();
+        for(int n=0;n<rows.length();n++){
+            JSONObject r=rows.getJSONObject(n);
+            String id=r.getString("id");
+            long due=r.getLong("due");
+            if(id.matches("[a-f0-9]{24}") && due>0)next.put(id,due);
+        }
+        SharedPreferences.Editor e=p.edit();
+        for(String id:p.getAll().keySet()){
+            if(next.containsKey(id))continue;
+            c.getSystemService(AlarmManager.class).cancel(pending(c,id));
+            notifications.cancel(id,1);
+            e.remove(id);
+        }
+        for(Map.Entry<String,Long> r:next.entrySet()){
+            String id=r.getKey();
+            long due=r.getValue();
+            if(p.getLong(id,0)==due)continue;
+            plan(c,id,due);
+            e.putLong(id,due);
+        }
+        e.apply();
+        if(body.optBoolean("ask") && !next.isEmpty()){
+            if(Build.VERSION.SDK_INT>=33 && c.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED)
+                c.requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},38);
+            else android.widget.Toast.makeText(c,notifications.areNotificationsEnabled()?"Đã đặt lịch nhắc trả.":"Hãy bật thông báo trong Cài đặt.",android.widget.Toast.LENGTH_LONG).show();
+        }
+    }
+    @Override public void onReceive(Context c,Intent intent){
+        SharedPreferences p=prefs(c);
+        if(Intent.ACTION_BOOT_COMPLETED.equals(intent.getAction())){
+            for(String id:p.getAll().keySet())plan(c,id,p.getLong(id,0));
+            return;
+        }
+        String id=intent.getStringExtra("id");
+        if(id==null || !p.contains(id))return;
+        long due=p.getLong(id,0), now=System.currentTimeMillis();
+        if(due>now){plan(c,id,due);return;}
+        plan(c,id,now+DAY);
+        NotificationManager nm=c.getSystemService(NotificationManager.class);
+        if(!nm.areNotificationsEnabled())return;
+        PendingIntent open=PendingIntent.getActivity(c,1,new Intent(c,Main.class).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP).putExtra("stock",true),
+            PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
+        Notification notice=new Notification.Builder(c,CHANNEL)
+            .setSmallIcon(android.R.drawable.ic_popup_reminder)
+            .setContentTitle("Đã đến hạn trả đồ")
+            .setContentText("Mở Kho để kiểm tra phiếu và chụp ảnh trả đồ.")
+            .setContentIntent(open).setAutoCancel(true).setVisibility(Notification.VISIBILITY_PRIVATE).build();
+        nm.notify(id,1,notice);
+    }
+}

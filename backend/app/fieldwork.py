@@ -20,7 +20,7 @@ from PIL import Image, ImageOps
 from pydantic import Field
 
 from . import auth, crew, location
-from .auth import Model, admin, current, db_for, error, uid
+from .auth import Model, current, db_for, error, uid
 
 VN = timezone(timedelta(hours=7))
 router = APIRouter(prefix="/api")
@@ -62,10 +62,47 @@ def jpeg(file, limit=1500):
         error(422, "Không đọc được ảnh. Hãy dùng JPG, PNG hoặc WebP dưới 18 megapixel.")
 
 
-@router.get("/attendance/roster")
-def roster(u=Depends(current), db=Depends(db_for)):
-    with db.tx() as t:
+def shift_projects(t, u):
+    from .operations import projects
+
+    return projects(t, u)
+
+
+def team(t, u, project):
+    from .operations import lead
+
+    if project:
+        if project not in {p["id"] for p in shift_projects(t, u)}:
+            error(404, "Dự án không còn được phân công.")
+        return t.all(
+            """SELECT p.id,p.name FROM people p WHERE p.enabled=1 AND
+        (p.id=? OR EXISTS (SELECT 1 FROM folder_members m WHERE m.uid=p.id AND m.folder=? AND m.permission='edit'))
+        ORDER BY p.name,p.id""",
+            (u["id"], project),
+        )
+    if lead(u):
         return t.all("SELECT id,name FROM people WHERE enabled=1 ORDER BY name,id")
+    if shift_projects(t, u):
+        return [dict(id=u["id"], name=u["name"])]
+    return t.all(
+        """SELECT p.id,p.name FROM people p WHERE p.enabled=1 AND p.role='member'
+      AND NOT EXISTS(SELECT 1 FROM supervisors s WHERE s.uid=p.id)
+      AND (p.id=? OR NOT EXISTS(SELECT 1 FROM folder_members m WHERE m.uid=p.id))
+      ORDER BY p.name,p.id""",
+        (u["id"],),
+    )
+
+
+@router.get("/attendance/roster")
+def roster(
+    project: str = "",
+    with_projects: bool = False,
+    u=Depends(current),
+    db=Depends(db_for),
+):
+    with db.tx() as t:
+        rows = team(t, u, project)
+        return dict(rows=rows, projects=shift_projects(t, u)) if with_projects else rows
 
 
 @router.post("/attendance/capture")
@@ -74,6 +111,7 @@ def capture(
     file: UploadFile = File(...),
     action: Literal["in", "out"] = Form(...),
     site: str = Form(..., max_length=120),
+    project: str = Form("", max_length=24),
     lat: float = Form(..., ge=-90, le=90),
     lng: float = Form(..., ge=-180, le=180),
     accuracy: float = Form(..., ge=0, le=100000),
@@ -82,6 +120,14 @@ def capture(
 ):
     from .main import quota
 
+    project_name = ""
+    if project:
+        with db.tx() as t:
+            project_name = next(
+                (p["name"] for p in shift_projects(t, u) if p["id"] == project), ""
+            )
+            if not project_name:
+                error(404, "Dự án không được phân công.")
     stamp = request.state.received
     site = clean(site, 120)
     if not site:
@@ -95,7 +141,7 @@ def capture(
     info = location.lookup(lat, lng, accuracy)
     check = crew.count_people(image, lambda: quota(db, u))
     n, hint = check.pop("ai_count"), check.pop("ai_note")
-    info.update(check)
+    info.update(check, project=project, project_name=project_name)
     eid = uid()
     with db.tx(True) as t:
         t.run(
@@ -141,7 +187,13 @@ def submit(eid: str, body: Members, u=Depends(current), db=Depends(db_for)):
             error(404, "Không tìm thấy ảnh của bạn.")
         if a["state"] != "draft" or a["created"] < now() - 3600000:
             error(409, "Ảnh đã gửi hoặc đã hết hạn. Kiểm tra lịch sử.")
+        details = t.one(
+            "SELECT details FROM attendance_context WHERE attendance_id=?", (eid,)
+        )
+        project = json.loads(details["details"]).get("project", "") if details else ""
         ids = body.ids
+        if not set(ids).issubset({p["id"] for p in team(t, u, project)}):
+            error(422, "Hãy chọn nhân viên trong dự án của bạn.")
         if len(set(ids)) != len(ids):
             error(422, "Danh sách có tên trùng.")
         note = clean(body.note)
@@ -178,7 +230,7 @@ class Decision(Model):
 
 
 @router.post("/attendance/{eid}/review")
-def review(eid: str, body: Decision, u=Depends(admin), db=Depends(db_for)):
+def review(eid: str, body: Decision, u=Depends(auth.manager), db=Depends(db_for)):
     note = clean(body.note)
     if body.state == "rejected" and not note:
         error(422, "Cần ghi lý do từ chối.")
@@ -197,7 +249,7 @@ def review(eid: str, body: Decision, u=Depends(admin), db=Depends(db_for)):
 def records(day: str = "", offset: int = 0, u=Depends(current), db=Depends(db_for)):
     clause = "a.state <> 'draft'"
     args = []
-    if u["role"] != "admin":
+    if u["role"] not in ("admin", "manager"):
         clause += " AND a.actor=?"
         args.append(u["id"])
     if day:
@@ -228,7 +280,7 @@ def clock_photo(eid: str, stamp: bool = False, u=Depends(current), db=Depends(db
         a = t.one(
             """SELECT a.photo,a.created,a.site,a.lat,a.lng,a.accuracy,c.details
               FROM attendance a LEFT JOIN attendance_context c ON c.attendance_id=a.id
-              WHERE a.id=? AND (a.actor=? OR (?='admin' AND a.state<>'draft'))""",
+              WHERE a.id=? AND (a.actor=? OR (? IN ('admin','manager') AND a.state<>'draft'))""",
             (eid, u["id"], u["role"]),
         )
     if not a:

@@ -26,6 +26,10 @@ public final class Main extends Activity {
     }
     @Override public void onRequestPermissionsResult(int code,String[] perms,int[] results){
         super.onRequestPermissionsResult(code,perms,results);
+        if(code==38){
+            if(!getSystemService(NotificationManager.class).areNotificationsEnabled()) note("Chưa bật thông báo. Hãy bật trong Cài đặt.");
+            else note("Đã bật nhắc trả đồ.");
+        }
         if(code==37 && gps!=null){
             String current=web.getUrl();
             gps.invoke(gpsOrigin,current!=null && trusted(Uri.parse(current)) && hasLocation(),false);
@@ -105,9 +109,17 @@ public final class Main extends Activity {
             }
         });
         web.addJavascriptInterface(new Bridge(),"DatIMTNative");
-        web.loadUrl(HOME);
+        web.loadUrl(getIntent().getBooleanExtra("stock",false)?HOME+"?stock=1":HOME);
     }
     class Bridge {
+        @JavascriptInterface public void reminders(String payload){
+            if(payload==null || payload.length()>48000)return;
+            runOnUiThread(()->{
+                if(isFinishing() || web.getUrl()==null || !trusted(Uri.parse(web.getUrl())))return;
+                try { Reminder.sync(Main.this,new JSONObject(payload)); }
+                catch(Exception e){note("Không thể đặt lịch nhắc. Mở Kho để thử lại.");}
+            });
+        }
         @JavascriptInterface public void exportDocument(String payload){
             runOnUiThread(()->{
                 if(isFinishing() || exporting || saving!=null || web.getUrl()==null || !trusted(Uri.parse(web.getUrl()))) return;

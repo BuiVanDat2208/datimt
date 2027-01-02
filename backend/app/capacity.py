@@ -7,7 +7,7 @@ from fastapi import Request
 from fastapi.responses import JSONResponse
 
 PHOTO = re.compile(
-    r"/api/(?:attendance/capture|docs/[^/]+/(?:scan|orientation|detect/[0-9]+))/?"
+    r"/api/(?:ops/(?:loan|money|[a-f0-9]+/return)|attendance/capture|docs/[^/]+/(?:scan|orientation|detect/[0-9]+))/?"
 )
 PASSWORD = re.compile(r"/api/(?:login|setup|password|people(?:/[^/]+)?)/?")
 

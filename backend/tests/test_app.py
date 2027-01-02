@@ -825,3 +825,238 @@ def test_startup_recovery(monkeypatch):
         assert state.db == "ok" and len(calls) == 2
 
     asyncio.run(run())
+
+
+@pytest.fixture(scope="module")
+def ops(clients):
+    a = clients[0]
+    m, b, c = [TestClient(app, headers=HEAD) for _ in range(3)]
+    os.environ["IMT_OPS_KEY_V1"] = secrets.token_hex(32)
+    pw = secrets.token_hex(13)
+    manager = ok(
+        a.post(
+            "/api/people",
+            json=dict(account="super37", name="Manager", password=pw, role="manager"),
+        )
+    )
+    assert manager["role"] == "manager"
+    assert (
+        ok(m.post("/api/login", json=dict(account="super37", password=pw)))["role"]
+        == "manager"
+    )
+    assert (
+        ok(m.post("/api/password", json=dict(old=pw, new=secrets.token_hex(13))))[
+            "role"
+        ]
+        == "manager"
+    )
+    assert ok(m.get("/api/session"))["user"]["role"] == "manager"
+    p = add(a, b, "tech37")
+    q = add(a, c, "other37")
+    one = ok(m.post("/api/folders", json=dict(name="Project A37")))["id"]
+    two = ok(a.post("/api/folders", json=dict(name="Project B37")))["id"]
+    for fid, pid in [(one, p), (two, q)]:
+        ok(
+            m.post(
+                f"/api/folders/{fid}/members", json=dict(person=pid, permission="edit")
+            )
+        )
+    return a, m, b, c, one, two, p, q
+
+
+def test_manager_scope(ops):
+    a, m, b, c, one, two, p, q = ops
+    assert m.get("/api/people").status_code == 403
+    assert m.patch("/api/people/" + q, json=dict(role="manager")).status_code == 403
+    assert (
+        b.post(
+            "/api/people",
+            json=dict(name="x", account="abc", password="abc" * 5, role="manager"),
+        ).status_code
+        == 403
+    )
+    assert a.patch("/api/people/" + p, json=dict(role="admin")).status_code == 422
+    assert b.get("/api/folders/" + two + "/members").status_code == 403
+    assert m.get("/api/attendance").status_code == 200
+    personal = ok(b.post("/api/folders", json=dict(name="Private37")))["id"]
+    assert personal not in {r["id"] for r in ok(m.get("/api/folders"))}
+    assert m.get("/api/folders/" + personal + "/members").status_code == 403
+    assert {one, two} <= {r["id"] for r in ok(m.get("/api/folders"))}
+    assert [one] == [
+        r["id"] for r in ok(b.get("/api/ops/board?mode=money"))["projects"]
+    ]
+    assert b.get("/api/ops/board?mode=money&project=" + two).status_code == 404
+    assert m.get("/api/activity").status_code == 403
+    assert [x["id"] for x in ok(b.get("/api/attendance/roster?project=" + one))] == [p]
+    assert b.get("/api/attendance/roster?project=" + two).status_code == 404
+    assert q not in {x["id"] for x in ok(b.get("/api/attendance/roster"))}
+
+
+def test_project_ledger(ops):
+    import json
+
+    a, m, b, c, one, two, p, q = ops
+    path = "/api/ops/"
+
+    def board(user=m):
+        return ok(user.get(path + "board?mode=money&project=" + one))
+
+    def money(kind="expense", project=one):
+        return dict(
+            id=auth.uid(),
+            project=project,
+            note="PRIVATE-123",
+            kind=kind,
+            lines=json.dumps(
+                [
+                    dict(name="T1", qty=2, price=35000),
+                    dict(name="T2", qty=1, price=5000),
+                ]
+            ),
+        )
+
+    assert b.post(path + "money", data=money()).status_code == 422
+    assert (
+        b.post(
+            path + "money", data=money(project=two), files=sample_photo()
+        ).status_code
+        == 404
+    )
+    req = money()
+    assert (
+        b.post(
+            path + "money",
+            data={**req, "lines": '[{"name":"x","qty":-2,"price":1}]'},
+            files=sample_photo(),
+        ).status_code
+        == 422
+    )
+    tid = ok(b.post(path + "money", data=req, files=sample_photo()))["id"]
+    assert b.post(path + "money", data=req, files=sample_photo()).status_code == 409
+    assert board()["rows"][0]["amount"] == 75000
+    assert board()["rows"][0]["state"] == "pending"
+
+    def report():
+        return next(t for t in board()["summary"] if t["id"] == one)
+
+    assert report()["expense"] == 0
+    url = path + tid
+    key = ok(b.get(url + "/history"))["images"][0]["id"]
+    assert c.get(url + "/history").status_code == 404
+    assert c.get(url + "/photo/" + key).status_code == 404
+    assert b.post(url + "/review", json=dict(accept=True)).status_code == 403
+    photo = m.get(url + "/photo/" + key)
+    assert (
+        photo.status_code == 200
+        and not vision.Image.open(io.BytesIO(photo.content)).getexif()
+    )
+    assert photo.headers["cache-control"] == "private, no-store"
+    assert TestClient(app).get(url + "/photo/" + key).status_code == 401
+    with app.state.db.tx() as t:
+        data = bytes(t.one("SELECT details FROM tickets WHERE id=?", (tid,))["details"])
+        img = bytes(t.one("SELECT photo FROM op_images WHERE id=?", (key,))["photo"])
+        assert b"PRIVATE-123" not in data and img != photo.content
+    ok(m.post(url + "/review", json=dict(accept=True)))
+    assert (
+        a.post(url + "/review", json=dict(accept=False, note="late")).status_code == 409
+    )
+    for kind in ("advance", "income", "refund", "expense"):
+        oid = ok(
+            b.post(
+                path + "money",
+                data=money(kind),
+                files=sample_photo() if kind != "advance" else None,
+            )
+        )["id"]
+        ok(
+            a.post(
+                path + oid + "/review",
+                json=dict(accept=kind != "expense", note="checked"),
+            )
+        )
+    assert all(report()[k] == 75000 for k in ("expense", "advance", "income", "refund"))
+    assert report()["pending"] == 0
+    for perm in ("view", "none", "edit"):
+        ok(m.post(f"/api/folders/{one}/members", json=dict(person=p, permission=perm)))
+        assert b.get(url + "/photo/" + key).status_code == (
+            200 if perm == "edit" else 404
+        )
+    oid = ok(m.post(path + "money", data=money("advance")))["id"]
+    assert m.post(path + oid + "/review", json=dict(accept=True)).status_code == 403
+    ok(a.post(path + oid + "/review", json=dict(accept=False, note="cancel")))
+
+
+def test_office_checkout(ops):
+    from app.fieldwork import now
+
+    a, m, b, c, *_ = ops
+    path = "/api/ops/"
+    req = dict(name="Khoan-37", stock=1, unit="cái")
+    assert b.post(path + "assets", json=req).status_code == 403
+    aid = ok(m.post(path + "assets", json=req))["id"]
+
+    def stock():
+        return next(
+            r for r in ok(m.get(path + "board?mode=stock"))["assets"] if r["id"] == aid
+        )["left"]
+
+    def borrow(who):
+        return who.post(
+            path + "loan",
+            data=dict(
+                asset=aid, qty=1, id=auth.uid(), due=now() + 3600000, note="Maintenance"
+            ),
+            files=sample_photo(),
+        )
+
+    assert (
+        b.post(
+            path + "loan",
+            data=dict(asset=aid, id=auth.uid(), qty=1, due=now() + 99999, note="X"),
+        ).status_code
+        == 422
+    )
+    with ThreadPoolExecutor(2) as ex:
+        results = list(ex.map(borrow, [b, c]))
+    assert sorted(r.status_code for r in results) == [200, 409]
+    if results[0].status_code != 200:
+        b, c = c, b
+    assert stock() == 0
+    tid = ok(b.get(path + "reminders"))[0]["id"]
+    assert not ok(c.get(path + "reminders"))
+    url = path + tid
+    assert c.post(url + "/return", files=sample_photo()).status_code == 409
+    ok(b.post(url + "/return", files=sample_photo()))
+    assert stock() == 0 and not ok(b.get(path + "reminders"))
+    ok(m.post(url + "/review", json=dict(accept=False, note="incomplete")))
+    assert stock() == 0 and ok(b.get(path + "reminders"))
+    ok(b.post(url + "/return", files=sample_photo()))
+    ok(m.post(url + "/review", json=dict(accept=True)))
+    assert stock() == 1 and not ok(b.get(path + "reminders"))
+    assert len(ok(m.get(url + "/history"))["images"]) == 3
+    assert len(ok(m.get(url + "/history"))["events"]) == 5
+
+
+def test_role_revocation(ops):
+    a, m, b, c, one, two, p, q = ops
+    ok(a.patch("/api/people/" + p, json=dict(role="manager")))
+    assert b.get("/api/home").status_code == 401
+    pid = ok(m.get("/api/session"))["user"]["id"]
+    ok(a.patch("/api/people/" + pid, json=dict(role="member")))
+    assert m.get("/api/attendance").status_code == 401
+    ok(a.patch("/api/people/" + p, json=dict(role="member")))
+
+
+def test_vault_configuration(monkeypatch):
+    from app.vault import read, seal
+    from fastapi import HTTPException
+
+    monkeypatch.setenv("IMT_OPS_KEY_V1", secrets.token_hex(32))
+    first = seal("stock:test", {"name": "sample"})
+    assert read("stock:test", first) == {"name": "sample"}
+    assert first != seal("stock:test", {"name": "sample"})
+    with pytest.raises(HTTPException):
+        read("stock:different", first)
+    monkeypatch.delenv("IMT_OPS_KEY_V1")
+    with pytest.raises(HTTPException):
+        seal("stock:test", {})

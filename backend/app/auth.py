@@ -6,6 +6,7 @@ import os
 import secrets
 import threading
 import time
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
@@ -78,7 +79,7 @@ def lookup(req: Request):
         return None
     with db_for(req).tx() as t:
         return t.one(
-            """SELECT p.id,p.name,p.account,p.role,p.reset FROM people p JOIN sessions s ON s.uid=p.id
+            """SELECT p.id,p.name,p.account,CASE WHEN EXISTS(SELECT 1 FROM supervisors m WHERE m.uid=p.id) THEN 'manager' ELSE p.role END AS role,p.reset FROM people p JOIN sessions s ON s.uid=p.id
                         WHERE s.digest=? AND s.expires>? AND p.enabled=1""",
             (digest(req.cookies.get(COOKIE, "")), now()),
         )
@@ -99,7 +100,33 @@ def admin(u=Depends(current)):
     return u
 
 
+def manager(u=Depends(current)):
+    if u["role"] not in ("admin", "manager"):
+        error(403, "Cần quyền quản lý.")
+    return u
+
+
+def audit(t, target, u, action):
+    t.run(
+        "INSERT INTO op_history VALUES(?,?,?,?,?)",
+        (uid(), target, u["id"], action, int(time.time() * 1000)),
+    )
+
+
+def set_access(t, pid, role, u):
+    if role == "manager":
+        t.run(
+            "INSERT INTO supervisors VALUES(?,?,?) ON CONFLICT DO NOTHING",
+            (pid, u["id"], int(time.time() * 1000)),
+        )
+    else:
+        t.run("DELETE FROM supervisors WHERE uid=?", (pid,))
+    audit(t, pid, u, "role." + role)
+
+
 def issue(req, resp, t, user):
+    if t.one("SELECT uid FROM supervisors WHERE uid=?", (user["id"],)):
+        user = {**user, "role": "manager"}
     session = secrets.token_urlsafe(36)
     t.run("DELETE FROM sessions WHERE expires<=?", (now(),))
     t.run(
@@ -140,7 +167,12 @@ class Change(Model):
     new: str = Field(min_length=10, max_length=128)
 
 
+class Invite(NewUser):
+    role: Literal["member", "manager"] = "member"
+
+
 class UserEdit(Model):
+    role: Literal["member", "manager"] | None = None
     enabled: bool | None = None
     password: str | None = Field(default=None, min_length=10, max_length=128)
 
@@ -171,7 +203,7 @@ def session(req: Request, home: bool = False, db=Depends(db_for)):
     with db.tx() as t:
         row = t.one(
             """SELECT NOT EXISTS(SELECT 1 FROM people WHERE role='admin') AS setup,
-            p.id, p.name, p.account, p.role, p.reset
+            p.id, p.name, p.account, CASE WHEN EXISTS(SELECT 1 FROM supervisors m WHERE m.uid=p.id) THEN 'manager' ELSE p.role END AS role, p.reset
             FROM (SELECT 1 AS item) boot
             LEFT JOIN sessions s ON s.digest=? AND s.expires>?
             LEFT JOIN people p ON p.id=s.uid AND p.enabled=1""",
@@ -180,6 +212,11 @@ def session(req: Request, home: bool = False, db=Depends(db_for)):
         setup = bool(row.pop("setup"))
         user = row if row["id"] else None
         result = dict(user=user, setup=setup, ai=bool(os.getenv("GEMINI_API_KEY")))
+        if user and not user["reset"]:
+            result["reminders"] = t.all(
+                "SELECT id,due FROM tickets WHERE actor=? AND state='out' ORDER BY due",
+                (user["id"],),
+            )
         if home and user and not user["reset"]:
             result["home"] = workspace.snapshot(t, user)
         return result
@@ -253,14 +290,16 @@ def logout(req: Request, resp: Response, db=Depends(db_for)):
 def people(user=Depends(admin), db=Depends(db_for)):
     with db.tx() as t:
         return t.all(
-            "SELECT id,name,account,role,enabled,reset FROM people ORDER BY role, name"
+            "SELECT id,name,account,CASE WHEN EXISTS(SELECT 1 FROM supervisors m WHERE m.uid=people.id) THEN 'manager' ELSE role END AS role,enabled,reset FROM people ORDER BY role, name"
         )
 
 
 @router.post("/people")
-def create_person(body: NewUser, user=Depends(admin), db=Depends(db_for)):
+def create_person(body: Invite, user=Depends(admin), db=Depends(db_for)):
     with db.tx(True) as t:
-        return add(t, body, "member")
+        person = add(t, body, "member")
+        set_access(t, person["id"], body.role, user)
+        return {**person, "role": body.role}
 
 
 @router.patch("/people/{pid}")
@@ -270,6 +309,8 @@ def update_person(pid: str, body: UserEdit, user=Depends(admin), db=Depends(db_f
             "SELECT id FROM people WHERE id=? AND role='member'", (pid,), lock=True
         ):
             error(404, "Không tìm thấy thành viên.")
+        if body.role is not None:
+            set_access(t, pid, body.role, user)
         if body.enabled is not None:
             t.run("UPDATE people SET enabled=? WHERE id=?", (int(body.enabled), pid))
         if body.password:
